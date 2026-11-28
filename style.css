@@ -23,6 +23,7 @@ body {
 }
 
 button { font: inherit; }
+button { touch-action: manipulation; }
 
 .page {
   position: relative;
@@ -140,6 +141,49 @@ canvas {
 .icon-button:hover, .close-button:hover { transform: translateY(-1px); }
 .icon-button:disabled { opacity: .6; cursor: not-allowed; }
 .icon-button:disabled:hover { transform: none; }
+
+.touch-controls {
+  position: absolute;
+  z-index: 4;
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  display: none;
+  grid-template: repeat(3, var(--touch-control-size)) / repeat(3, var(--touch-control-size));
+  gap: 4px;
+  --touch-control-size: clamp(42px, 8vh, 58px);
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.touch-controls button {
+  display: grid;
+  place-items: center;
+  width: var(--touch-control-size);
+  height: var(--touch-control-size);
+  padding: 0;
+  border: 1px solid rgba(255,255,255,.92);
+  border-radius: 17px;
+  background: rgba(255, 247, 235, .82);
+  box-shadow: 0 4px 12px rgba(70, 91, 56, .2), inset 0 -3px rgba(190, 153, 126, .18);
+  color: #765943;
+  font-size: 19px;
+  font-weight: 900;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.touch-controls button:active,
+.touch-controls button.is-pressed {
+  transform: translateY(2px);
+  background: rgba(247, 223, 211, .96);
+  box-shadow: 0 2px 6px rgba(70, 91, 56, .18), inset 0 -1px rgba(190, 153, 126, .18);
+}
+
+.game-stage.is-playing .touch-controls { display: none; }
 
 .screen-layer {
   position: absolute;
@@ -345,7 +389,7 @@ kbd {
   h1 { font-size: clamp(20px, 5.8vw, 30px); }
   h2 { font-size: clamp(22px, 6vw, 29px); }
   .card-copy { margin: 7px auto 11px; font-size: 11px; line-height: 1.35; }
-  .button { min-height: 34px; padding: 8px 13px; font-size: 11px; }
+  .button { min-height: 44px; padding: 10px 13px; font-size: 12px; }
   .menu-buttons { gap: 8px; }
   .menu-footer { margin-top: 13px; font-size: 10px; }
   .guest-account { margin-top: 8px; font-size: 10px; }
@@ -363,6 +407,12 @@ kbd {
   .final-score strong { font-size: 23px; }
   .best-line { margin-bottom: 12px; font-size: 11px; }
   .new-best { margin: 5px 0 2px; font-size: 9px; }
+}
+
+@media (any-pointer: coarse) {
+  .game-stage.is-playing .touch-controls { display: grid; }
+  .icon-button { min-width: 44px; min-height: 44px; }
+  .button { min-height: 44px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

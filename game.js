@@ -3,6 +3,8 @@
 
   const canvas = document.getElementById("game-canvas");
   const ctx = canvas.getContext("2d");
+  const touchPointers = new Map();
+  const directionKeys = { up: "arrowup", down: "arrowdown", left: "arrowleft", right: "arrowright" };
   const W = 960;
   const H = 600;
   const HEARTS = 5;
@@ -37,6 +39,8 @@
     menuBest: document.getElementById("menu-best"),
     pauseButton: document.getElementById("pause-button"),
     menu: document.getElementById("menu-screen"),
+    stage: document.getElementById("game-stage"),
+    touchControls: document.getElementById("touch-controls"),
     pause: document.getElementById("pause-screen"),
     gameover: document.getElementById("gameover-screen"),
     how: document.getElementById("how-screen"),
@@ -537,7 +541,7 @@
     player.invulnerable = 0;
     player.moving = false;
     flowers = flowerSpots.map((spot, index) => ({ ...spot, phase: index * 1.73 }));
-    keys.clear();
+    clearMovementInputs();
     updateHud();
   }
 
@@ -558,6 +562,7 @@
   function startGame() {
     resetRun();
     state = "playing";
+    ui.stage.classList.add("is-playing");
     updateHud();
     showOnly(null);
     resumeAudio();
@@ -565,6 +570,8 @@
 
   function goHome() {
     state = "menu";
+    ui.stage.classList.remove("is-playing");
+    clearMovementInputs();
     score = 0;
     hearts = HEARTS;
     runElapsed = 0;
@@ -582,7 +589,7 @@
     player.hurtFor = 0;
     player.invulnerable = 0;
     player.moving = false;
-    keys.clear();
+    clearMovementInputs();
     showOnly("menu");
     updateHud();
   }
@@ -590,10 +597,12 @@
   function setPaused() {
     if (state === "playing") {
       state = "paused";
-      keys.clear();
+      ui.stage.classList.remove("is-playing");
+      clearMovementInputs();
       showOnly("pause");
     } else if (state === "paused") {
       state = "playing";
+      ui.stage.classList.add("is-playing");
       showOnly(null);
     }
     updateHud();
@@ -1572,7 +1581,8 @@
     playTone(155, .22, "triangle", .065);
     if (hearts <= 0) {
       state = "gameover";
-      keys.clear();
+      ui.stage.classList.remove("is-playing");
+      clearMovementInputs();
       ui.finalScore.textContent = String(score);
       ui.finalBest.textContent = String(best);
       ui.newBest.classList.toggle("hidden", !newBestThisRun);
@@ -1620,10 +1630,10 @@
     }
     let dx = 0;
     let dy = 0;
-    if (keys.has("arrowleft") || keys.has("a")) dx -= 1;
-    if (keys.has("arrowright") || keys.has("d")) dx += 1;
-    if (keys.has("arrowup") || keys.has("w")) dy -= 1;
-    if (keys.has("arrowdown") || keys.has("s")) dy += 1;
+    if (isControlDown("arrowleft") || keys.has("a")) dx -= 1;
+    if (isControlDown("arrowright") || keys.has("d")) dx += 1;
+    if (isControlDown("arrowup") || keys.has("w")) dy -= 1;
+    if (isControlDown("arrowdown") || keys.has("s")) dy += 1;
     const moving = dx !== 0 || dy !== 0;
     player.moving = moving;
     if (moving) {
@@ -1672,6 +1682,28 @@
     update(dt);
     render();
     requestAnimationFrame(frame);
+  }
+
+  function isControlDown(key) {
+    return keys.has(key) || Array.from(touchPointers.values()).includes(key);
+  }
+
+  function clearMovementInputs() {
+    keys.clear();
+    touchPointers.clear();
+    ui.touchControls.querySelectorAll(".is-pressed").forEach(button => button.classList.remove("is-pressed"));
+  }
+
+  function releaseTouchPointer(event) {
+    const key = touchPointers.get(event.pointerId);
+    if (!key) return;
+    touchPointers.delete(event.pointerId);
+    const stillPressed = Array.from(touchPointers.values()).includes(key);
+    if (!stillPressed) {
+      const direction = Object.keys(directionKeys).find(name => directionKeys[name] === key);
+      const button = ui.touchControls.querySelector(`[data-direction="${direction}"]`);
+      if (button) button.classList.remove("is-pressed");
+    }
   }
 
   function onKeyDown(event) {
@@ -1737,7 +1769,23 @@
   });
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
-  window.addEventListener("blur", () => keys.clear());
+  ui.touchControls.querySelectorAll("button[data-direction]").forEach(button => {
+    button.addEventListener("pointerdown", event => {
+      if (state !== "playing") return;
+      const direction = button.dataset.direction;
+      const key = directionKeys[direction];
+      if (!key) return;
+      event.preventDefault();
+      touchPointers.set(event.pointerId, key);
+      button.classList.add("is-pressed");
+      button.setPointerCapture(event.pointerId);
+    });
+    button.addEventListener("pointerup", releaseTouchPointer);
+    button.addEventListener("pointercancel", releaseTouchPointer);
+    button.addEventListener("lostpointercapture", releaseTouchPointer);
+  });
+  window.addEventListener("blur", clearMovementInputs);
+  window.addEventListener("orientationchange", clearMovementInputs);
   window.addEventListener("resize", resizeCanvas);
 
   resetRun();
