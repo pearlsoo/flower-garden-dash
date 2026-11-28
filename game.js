@@ -45,7 +45,25 @@
     finalBest: document.getElementById("final-best"),
     newBest: document.getElementById("new-best"),
     sound: document.getElementById("sound-button"),
-    gameToast: document.getElementById("game-toast")
+    gameToast: document.getElementById("game-toast"),
+    accountTitle: document.getElementById("account-title"),
+    accountLink: document.getElementById("account-link"),
+    menuAccountStatus: document.getElementById("menu-account-status"),
+    menuAccountCopy: document.getElementById("menu-account-copy"),
+    authPanel: document.getElementById("auth-panel"),
+    profilePanel: document.getElementById("profile-panel"),
+    accountEmail: document.getElementById("account-email"),
+    profileUsername: document.getElementById("profile-username"),
+    profileDisplayName: document.getElementById("profile-display-name"),
+    cloudBestScore: document.getElementById("cloud-best-score"),
+    accountFeedback: document.getElementById("account-feedback"),
+    googleSignin: document.getElementById("google-signin-button"),
+    emailAuthForm: document.getElementById("email-auth-form"),
+    profileForm: document.getElementById("profile-form"),
+    signinButton: document.getElementById("email-signin-button"),
+    signupButton: document.getElementById("email-signup-button"),
+    signoutButton: document.getElementById("signout-button"),
+    guestContinue: document.getElementById("account-ok-button")
   };
 
   const clouds = [
@@ -88,6 +106,11 @@
   let fromGardenTier = 0;
   let gardenTransitionAt = 0;
   let gameToastUntil = 0;
+  let supabaseClient = null;
+  let authUser = null;
+  let currentProfile = null;
+  let authRevision = 0;
+  let bestSyncInProgress = false;
   let previousBeePositions = bees.map(bee => ({ x: bee.x, y: bee.y }));
 
   function readBest() {
@@ -99,10 +122,291 @@
   }
 
   function saveBest() {
+    persistBestLocally();
+    void syncBestScore();
+  }
+
+  function persistBestLocally() {
     try {
       localStorage.setItem("flowerGardenDashBest", String(best));
     } catch (error) {
       // The game remains playable when browser storage is unavailable.
+    }
+  }
+
+  function setAccountFeedback(message, success = false) {
+    ui.accountFeedback.textContent = message;
+    ui.accountFeedback.classList.toggle("success", success);
+  }
+
+  function getAuthErrorMessage(error) {
+    if (error && error.code === "23505") return "That username is already taken. Please choose another.";
+    return error && error.message ? error.message : "Something went wrong. Please try again.";
+  }
+
+  function randomUsernameSuffix() {
+    const values = new Uint32Array(1);
+    if (window.crypto && window.crypto.getRandomValues) {
+      window.crypto.getRandomValues(values);
+      return values[0].toString(36).padStart(7, "0").slice(-6);
+    }
+    return Math.floor(Math.random() * 2176782336).toString(36).padStart(6, "0");
+  }
+
+  function suggestedUsername(user) {
+    const metadata = user.user_metadata || {};
+    const suggestion = metadata.user_name
+      || metadata.preferred_username
+      || (user.email ? user.email.split("@")[0] : "")
+      || "garden";
+    return suggestion.replace(/[^a-zA-Z0-9_]/g, "").slice(0, 8) || "garden";
+  }
+
+  async function loadOrCreateProfile(user) {
+    const columns = "id, username, display_name, best_score, updated_at";
+    const { data: existing, error: readError } = await supabaseClient
+      .from("profiles")
+      .select(columns)
+      .eq("id", user.id)
+      .maybeSingle();
+    if (readError) throw readError;
+    if (existing) return existing;
+
+    const metadata = user.user_metadata || {};
+    const displayName = metadata.full_name || metadata.name || null;
+    const base = suggestedUsername(user);
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const username = `${base.slice(0, 8)}${randomUsernameSuffix()}`.slice(0, 15);
+      const { data: created, error: insertError } = await supabaseClient
+        .from("profiles")
+        .insert({
+          id: user.id,
+          username,
+          display_name: displayName,
+          best_score: 0,
+          updated_at: new Date().toISOString()
+        })
+        .select(columns)
+        .single();
+      if (!insertError) return created;
+      if (insertError.code !== "23505") throw insertError;
+
+      const { data: racedProfile, error: rereadError } = await supabaseClient
+        .from("profiles")
+        .select(columns)
+        .eq("id", user.id)
+        .maybeSingle();
+      if (rereadError) throw rereadError;
+      if (racedProfile) return racedProfile;
+    }
+    throw new Error("Could not reserve a unique username. Please try signing in again.");
+  }
+
+  async function handleAuthUser(user) {
+    const revision = ++authRevision;
+    authUser = user || null;
+    currentProfile = null;
+    ui.authPanel.classList.toggle("hidden", Boolean(authUser));
+    ui.profilePanel.classList.toggle("hidden", !authUser);
+    ui.guestContinue.classList.toggle("hidden", Boolean(authUser));
+    ui.accountLink.textContent = authUser ? "Profile" : "Log in / Sign up";
+    ui.menuAccountStatus.textContent = authUser ? "Signed in" : "Playing as a guest";
+    ui.menuAccountCopy.textContent = authUser ? "· Best score syncs to your profile." : "· Want to save your garden?";
+    ui.accountTitle.textContent = authUser ? "Your garden profile" : "Garden account";
+    if (!authUser) {
+      ui.cloudBestScore.textContent = "0";
+      if (supabaseClient) setAccountFeedback("Signed out. You can continue playing as a guest.", true);
+      return;
+    }
+
+    ui.accountEmail.textContent = authUser.email || "Google account";
+    setAccountFeedback("Loading your profile…");
+    try {
+      const profile = await loadOrCreateProfile(authUser);
+      if (revision !== authRevision) return;
+      currentProfile = profile;
+      ui.profileUsername.value = profile.username || "";
+      ui.profileDisplayName.value = profile.display_name || "";
+      const cloudBest = Math.max(0, Number(profile.best_score) || 0);
+      ui.cloudBestScore.textContent = String(cloudBest);
+      best = Math.max(best, cloudBest);
+      persistBestLocally();
+      updateHud();
+      setAccountFeedback("Profile loaded. Your best score is syncing across devices.", true);
+      void syncBestScore();
+    } catch (error) {
+      if (revision !== authRevision) return;
+      setAccountFeedback(`Couldn't load your profile: ${getAuthErrorMessage(error)}`);
+    }
+  }
+
+  async function syncBestScore() {
+    if (!supabaseClient || !authUser || !currentProfile || bestSyncInProgress) return;
+    bestSyncInProgress = true;
+    const userId = authUser.id;
+    let syncSucceeded = false;
+    try {
+      while (authUser && authUser.id === userId && currentProfile && best > (Number(currentProfile.best_score) || 0)) {
+        const scoreToSave = best;
+        const { data: updated, error: updateError } = await supabaseClient
+          .from("profiles")
+          .update({ best_score: scoreToSave, updated_at: new Date().toISOString() })
+          .eq("id", userId)
+          .lt("best_score", scoreToSave)
+          .select("best_score")
+          .maybeSingle();
+        if (updateError) throw updateError;
+
+        let cloudBest = updated ? Number(updated.best_score) || 0 : null;
+        if (cloudBest === null) {
+          const { data: latest, error: readError } = await supabaseClient
+            .from("profiles")
+            .select("best_score")
+            .eq("id", userId)
+            .maybeSingle();
+          if (readError) throw readError;
+          if (!latest) throw new Error("Your profile row is unavailable for score sync.");
+          cloudBest = Number(latest.best_score) || 0;
+          if (cloudBest < scoreToSave) {
+            throw new Error("The profile score was not updated. Check the profiles table permissions.");
+          }
+        }
+        if (!authUser || authUser.id !== userId || !currentProfile) return;
+        currentProfile.best_score = cloudBest;
+        ui.cloudBestScore.textContent = String(cloudBest);
+        if (cloudBest > best) {
+          best = cloudBest;
+          persistBestLocally();
+          updateHud();
+        }
+      }
+      syncSucceeded = true;
+      if (authUser && authUser.id === userId) {
+        setAccountFeedback("Profile and best score are up to date.", true);
+      }
+    } catch (error) {
+      if (authUser && authUser.id === userId) {
+        setAccountFeedback(`Cloud sync failed; your local best is safe. ${getAuthErrorMessage(error)}`);
+      }
+    } finally {
+      bestSyncInProgress = false;
+      if (syncSucceeded && authUser && currentProfile && best > (Number(currentProfile.best_score) || 0)) {
+        void syncBestScore();
+      }
+    }
+  }
+
+  function initializeSupabase() {
+    const config = window.FLOWER_GARDEN_SUPABASE;
+    const configuredKey = config && config.anonKey
+      && config.anonKey !== "PASTE_YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY_HERE";
+    if (!config || !config.url || !configuredKey) {
+      setAccountFeedback("Cloud accounts are not configured. Guest play and local scores still work.");
+      return;
+    }
+    if (!window.supabase || typeof window.supabase.createClient !== "function") {
+      setAccountFeedback("The account service couldn't load. Guest play and local scores still work.");
+      return;
+    }
+    try {
+      supabaseClient = window.supabase.createClient(config.url, config.anonKey);
+      supabaseClient.auth.onAuthStateChange((_event, session) => {
+        window.setTimeout(() => {
+          void handleAuthUser(session ? session.user : null);
+        }, 0);
+      });
+      supabaseClient.auth.getSession().then(({ data, error }) => {
+        if (error) {
+          setAccountFeedback(`Couldn't restore your session: ${getAuthErrorMessage(error)}`);
+          return;
+        }
+        void handleAuthUser(data.session ? data.session.user : null);
+      }).catch(error => {
+        setAccountFeedback(`Couldn't restore your session: ${getAuthErrorMessage(error)}`);
+      });
+    } catch (error) {
+      supabaseClient = null;
+      setAccountFeedback(`Account setup failed. Guest play still works. ${getAuthErrorMessage(error)}`);
+    }
+  }
+
+  async function signInWithGoogle() {
+    if (!supabaseClient) return;
+    setAccountFeedback("Opening Google sign-in…");
+    try {
+      const { error } = await supabaseClient.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo: "https://flower-garden-dash.vercel.app" }
+      });
+      if (error) setAccountFeedback(`Google sign-in failed: ${getAuthErrorMessage(error)}`);
+    } catch (error) {
+      setAccountFeedback(`Google sign-in failed: ${getAuthErrorMessage(error)}`);
+    }
+  }
+
+  async function submitEmailAuth(createAccount) {
+    if (!supabaseClient) {
+      setAccountFeedback("Cloud accounts are unavailable. You can continue playing as a guest.");
+      return;
+    }
+    const email = document.getElementById("auth-email").value.trim();
+    const password = document.getElementById("auth-password").value;
+    setAccountFeedback(createAccount ? "Creating your account…" : "Signing in…");
+    try {
+      const result = createAccount
+        ? await supabaseClient.auth.signUp({
+          email,
+          password,
+          options: { emailRedirectTo: window.location.origin }
+        })
+        : await supabaseClient.auth.signInWithPassword({ email, password });
+      if (result.error) {
+        setAccountFeedback(`${createAccount ? "Sign-up" : "Sign-in"} failed: ${getAuthErrorMessage(result.error)}`);
+        return;
+      }
+      if (createAccount && !result.data.session) {
+        setAccountFeedback("Check your email for a confirmation link, then return here to sign in.", true);
+      } else {
+        setAccountFeedback(createAccount ? "Account created. Loading your profile…" : "Signed in. Loading your profile…", true);
+      }
+    } catch (error) {
+      setAccountFeedback(`${createAccount ? "Sign-up" : "Sign-in"} failed: ${getAuthErrorMessage(error)}`);
+    }
+  }
+
+  async function saveProfile(event) {
+    event.preventDefault();
+    if (!supabaseClient || !authUser || !currentProfile) return;
+    const username = ui.profileUsername.value.trim();
+    const displayName = ui.profileDisplayName.value.trim();
+    if (!username || username.length > 15) {
+      setAccountFeedback("Username must contain between 1 and 15 characters.");
+      ui.profileUsername.focus();
+      return;
+    }
+    setAccountFeedback("Saving your profile…");
+    try {
+      const { data, error } = await supabaseClient
+        .from("profiles")
+        .update({
+          username,
+          display_name: displayName || null,
+          updated_at: new Date().toISOString()
+        })
+        .eq("id", authUser.id)
+        .select("id, username, display_name, best_score, updated_at")
+        .single();
+      if (error) {
+        setAccountFeedback(`Couldn't save your profile: ${getAuthErrorMessage(error)}`);
+        return;
+      }
+      currentProfile = { ...currentProfile, ...data };
+      ui.profileUsername.value = data.username || "";
+      ui.profileDisplayName.value = data.display_name || "";
+      ui.cloudBestScore.textContent = String(Number(data.best_score) || 0);
+      setAccountFeedback("Profile saved.", true);
+    } catch (error) {
+      setAccountFeedback(`Couldn't save your profile: ${getAuthErrorMessage(error)}`);
     }
   }
 
@@ -1402,6 +1706,26 @@
   document.getElementById("account-link").addEventListener("click", () => showOnly("account"));
   document.getElementById("close-account-button").addEventListener("click", () => showOnly("menu"));
   document.getElementById("account-ok-button").addEventListener("click", () => showOnly("menu"));
+  ui.googleSignin.addEventListener("click", () => { void signInWithGoogle(); });
+  ui.emailAuthForm.addEventListener("submit", event => {
+    event.preventDefault();
+    void submitEmailAuth(false);
+  });
+  ui.signupButton.addEventListener("click", () => {
+    if (!ui.emailAuthForm.reportValidity()) return;
+    void submitEmailAuth(true);
+  });
+  ui.profileForm.addEventListener("submit", event => { void saveProfile(event); });
+  ui.signoutButton.addEventListener("click", async () => {
+    if (!supabaseClient) return;
+    setAccountFeedback("Signing out…");
+    try {
+      const { error } = await supabaseClient.auth.signOut();
+      if (error) setAccountFeedback(`Couldn't sign out: ${getAuthErrorMessage(error)}`);
+    } catch (error) {
+      setAccountFeedback(`Couldn't sign out: ${getAuthErrorMessage(error)}`);
+    }
+  });
   ui.sound.addEventListener("click", () => {
     muted = !muted;
     ui.sound.textContent = muted ? "♫ Sound: Off" : "♫ Sound: On";
@@ -1418,5 +1742,6 @@
 
   resetRun();
   resizeCanvas();
+  initializeSupabase();
   requestAnimationFrame(frame);
 })();

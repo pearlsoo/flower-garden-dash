@@ -37,7 +37,7 @@
               <button class="button button-primary" id="start-button" type="button">Start Game <span aria-hidden="true">→</span></button>
               <button class="button button-soft" id="how-button" type="button">How to Play</button>
             </div>
-            <p class="guest-account"><strong>Playing as a guest</strong> · Want to save your garden? <button class="inline-link" id="account-link" type="button">Log in / Sign up</button></p>
+            <p class="guest-account"><strong id="menu-account-status">Playing as a guest</strong> <span id="menu-account-copy">· Want to save your garden?</span> <button class="inline-link" id="account-link" type="button">Log in / Sign up</button></p>
             <div class="menu-footer">
               <button class="sound-button" id="sound-button" type="button" aria-pressed="false">♫ Sound: On</button>
               <span>Best score <strong id="menu-best">0</strong></span>
@@ -90,10 +90,36 @@
           <section class="dialog-card small-card account-card" role="dialog" aria-modal="true" aria-labelledby="account-title">
             <button class="close-button" id="close-account-button" type="button" aria-label="Close account information">×</button>
             <p class="eyebrow">Your garden, saved</p>
-            <h2 id="account-title">Save your progress</h2>
-            <p class="card-copy">Sign-in and account creation will be available after Supabase is connected. For now, you can keep playing as a guest.</p>
-            <p class="account-note">Your best score is saved in this browser.</p>
-            <button class="button button-primary" id="account-ok-button" type="button">Continue as a guest</button>
+            <h2 id="account-title">Garden account</h2>
+            <div id="auth-panel">
+              <p class="card-copy">Sign in to sync your best score, or keep playing as a guest. Guest scores stay saved in this browser.</p>
+              <button class="button button-google" id="google-signin-button" type="button">Continue with Google</button>
+              <p class="auth-divider">or use email</p>
+              <form id="email-auth-form" class="account-form">
+                <label for="auth-email">Email</label>
+                <input id="auth-email" name="email" type="email" autocomplete="email" required>
+                <label for="auth-password">Password</label>
+                <input id="auth-password" name="password" type="password" autocomplete="current-password" required>
+                <div class="menu-buttons account-buttons">
+                  <button class="button button-primary" id="email-signin-button" type="submit">Sign in</button>
+                  <button class="button button-soft" id="email-signup-button" type="button">Create account</button>
+                </div>
+              </form>
+            </div>
+            <div id="profile-panel" class="hidden">
+              <p class="account-note">Signed in as <strong id="account-email"></strong></p>
+              <form id="profile-form" class="account-form">
+                <label for="profile-username">Username <span>(1–15 characters)</span></label>
+                <input id="profile-username" name="username" type="text" maxlength="15" autocomplete="username" required>
+                <label for="profile-display-name">Display name <span>(optional)</span></label>
+                <input id="profile-display-name" name="displayName" type="text" autocomplete="name">
+                <p class="account-note">Cloud best score: <strong id="cloud-best-score">0</strong></p>
+                <button class="button button-primary" id="save-profile-button" type="submit">Save profile</button>
+              </form>
+              <button class="button button-soft signout-button" id="signout-button" type="button">Sign out</button>
+            </div>
+            <p class="account-feedback" id="account-feedback" role="status" aria-live="polite"></p>
+            <button class="button button-soft guest-continue" id="account-ok-button" type="button">Continue as a guest</button>
           </section>
         </div>
       </div>
@@ -105,6 +131,8 @@
     </section>
     <p class="page-note">A tiny storybook garden, made for wandering.</p>
   </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
