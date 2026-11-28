@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#cfe3f5">
+  <title>Flower Garden Dash</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="page">
+    <header class="page-heading">
+      <span class="brand-mark" aria-hidden="true">✿</span>
+      <span> a little garden adventure</span>
+    </header>
+
+    <section class="game-shell" aria-label="Flower Garden Dash game">
+      <div class="game-stage">
+        <canvas id="game-canvas" width="960" height="600" aria-label="Open garden game. Use arrow keys or WASD to move."></canvas>
+
+        <div class="hud" id="hud" aria-live="polite">
+          <div class="hud-pill best-pill"><span class="hud-label">BEST</span><strong id="best-score">0</strong></div>
+          <div class="hud-pill hearts-pill"><span class="hud-label">HEARTS</span><strong id="hearts">♥ ♥ ♥ ♥ ♥</strong></div>
+          <div class="hud-actions">
+            <div class="hud-pill score-pill"><span class="hud-label">SCORE</span><strong id="score">0</strong></div>
+            <button class="icon-button" id="pause-button" type="button" aria-label="Pause game" title="Pause (P)">Ⅱ</button>
+          </div>
+        </div>
+        <div class="game-toast" id="game-toast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+        <div class="screen-layer" id="menu-screen">
+          <section class="dialog-card intro-card" aria-labelledby="game-title">
+            <p class="eyebrow">A sunny little adventure</p>
+            <h1 id="game-title">Flower Garden <span>Dash</span></h1>
+            <p class="card-copy">Gather petals, dodge the buzzy bees, and make this garden bloom!</p>
+            <div class="menu-buttons">
+              <button class="button button-primary" id="start-button" type="button">Start Game <span aria-hidden="true">→</span></button>
+              <button class="button button-soft" id="how-button" type="button">How to Play</button>
+            </div>
+            <p class="guest-account"><strong>Playing as a guest</strong> · Want to save your garden? <button class="inline-link" id="account-link" type="button">Log in / Sign up</button></p>
+            <div class="menu-footer">
+              <button class="sound-button" id="sound-button" type="button" aria-pressed="false">♫ Sound: On</button>
+              <span>Best score <strong id="menu-best">0</strong></span>
+            </div>
+          </section>
+        </div>
+
+        <div class="screen-layer hidden" id="pause-screen">
+          <section class="dialog-card small-card" aria-labelledby="pause-title">
+            <p class="eyebrow">Take a little breather</p>
+            <h2 id="pause-title">Garden Paused</h2>
+            <p class="card-copy">Your flowers will be right here when you’re ready.</p>
+            <div class="menu-buttons">
+              <button class="button button-primary" id="resume-button" type="button">Keep Playing</button>
+              <button class="button button-soft" id="pause-home-button" type="button">Main Menu</button>
+            </div>
+          </section>
+        </div>
+
+        <div class="screen-layer hidden" id="gameover-screen">
+          <section class="dialog-card small-card" aria-labelledby="gameover-title">
+            <p class="eyebrow">What a lovely little run!</p>
+            <h2 id="gameover-title">Time to Rest</h2>
+            <p class="final-score">You gathered <strong id="final-score">0</strong> petals</p>
+            <p class="new-best hidden" id="new-best">✦ NEW BEST SCORE! ✦</p>
+            <p class="best-line">Garden best: <strong id="final-best">0</strong></p>
+            <div class="menu-buttons">
+              <button class="button button-primary" id="again-button" type="button">Play Again</button>
+              <button class="button button-soft" id="home-button" type="button">Main Menu</button>
+            </div>
+          </section>
+        </div>
+
+        <div class="screen-layer hidden" id="how-screen">
+          <section class="dialog-card small-card how-card" role="dialog" aria-modal="true" aria-labelledby="how-title">
+            <button class="close-button" id="close-how-button" type="button" aria-label="Close instructions">×</button>
+            <p class="eyebrow">Your garden guide</p>
+            <h2 id="how-title">How to Play</h2>
+            <ul class="how-list">
+              <li><span>✿</span><p><strong>Wander freely</strong> with the Arrow keys or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>. The garden is yours to explore.</p></li>
+              <li><span>🌸</span><p><strong>Gather flowers</strong> by walking into them. Each bloom is worth 15 points.</p></li>
+              <li><span>🐝</span><p><strong>Dodge the bees.</strong> A bump costs a heart; you have five to start. After losing a heart, a rare bloom may appear within 1–2 minutes. Touch it to restore one heart, up to five.</p></li>
+              <li><span>Ⅱ</span><p><strong>Take a pause</strong> anytime with <kbd>P</kbd> or the pause button.</p></li>
+            </ul>
+            <button class="button button-primary" id="got-it-button" type="button">Got it!</button>
+          </section>
+        </div>
+
+        <div class="screen-layer hidden" id="account-screen">
+          <section class="dialog-card small-card account-card" role="dialog" aria-modal="true" aria-labelledby="account-title">
+            <button class="close-button" id="close-account-button" type="button" aria-label="Close account information">×</button>
+            <p class="eyebrow">Your garden, saved</p>
+            <h2 id="account-title">Save your progress</h2>
+            <p class="card-copy">Sign-in and account creation will be available after Supabase is connected. For now, you can keep playing as a guest.</p>
+            <p class="account-note">Your best score is saved in this browser.</p>
+            <button class="button button-primary" id="account-ok-button" type="button">Continue as a guest</button>
+          </section>
+        </div>
+      </div>
+      <footer class="game-footer">
+        <span>Move with <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> or WASD</span>
+        <span class="footer-flower" aria-hidden="true">✿</span>
+        <span>Collect flowers · avoid bees</span>
+      </footer>
+    </section>
+    <p class="page-note">A tiny storybook garden, made for wandering.</p>
+  </main>
+  <script src="game.js"></script>
+</body>
+</html>
