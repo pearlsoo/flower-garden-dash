@@ -136,13 +136,6 @@
                     <button class="inline-link hidden" id="resend-signup-button" type="button" disabled>Resend 300s</button>
                   </div>
                   <p class="account-note hidden" id="signup-verification-status" role="status" aria-live="polite"></p>
-                  <div class="signup-code-panel hidden" id="signup-code-panel">
-                    <label for="signup-verification-code">Email verification code</label>
-                    <div class="verification-code-controls">
-                      <input id="signup-verification-code" name="verificationCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-label="Six-digit email verification code">
-                      <button class="button button-soft" id="verify-signup-code-button" type="button">Verify code</button>
-                    </div>
-                  </div>
                   <label for="signup-password">Password</label>
                   <div class="password-field">
                     <input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="6" required>
@@ -158,6 +151,12 @@
                   </div>
                 </form>
                 <p class="account-switch">Already have an account? <button class="inline-link" id="show-login-from-signup" type="button">Log in</button></p>
+              </section>
+              <section id="signup-complete-view" class="hidden">
+                <p class="card-copy"><strong id="signup-complete-nickname"></strong>, your email is verified.</p>
+                <p class="account-note">Select below to finish creating your account, then log in.</p>
+                <p class="account-note">Email: <strong id="signup-complete-email"></strong></p>
+                <button class="button button-primary" id="finish-signup-button" type="button">Create account</button>
               </section>
               <section id="recovery-request-view" class="hidden">
                 <p class="card-copy">Enter your email and we'll send a secure password-reset link.</p>

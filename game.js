@@ -9,6 +9,7 @@
   const H = 600;
   const HEARTS = 5;
   const FLOWER_POINTS = 15;
+  const PENDING_SIGNUP_KEY = "flowerGardenDashPendingSignup";
   const GARDEN_STAGES = [
     { threshold: 0, name: "Base Garden", sky: ["#8BBFE5", "#B5D9F0", "#DCEFE5", "#D5E5C5"], tint: "#FFFFFF", tintAlpha: 0 },
     { threshold: 1000, name: "Golden Meadow", sky: ["#E5C5A3", "#F0D3B0", "#F3E2CB", "#DFE0B7"], tint: "#FFE1A8", tintAlpha: .14 },
@@ -58,6 +59,7 @@
     profilePanel: document.getElementById("profile-panel"),
     accountEmail: document.getElementById("account-email"),
     profileNickname: document.getElementById("profile-nickname"),
+    authEmail: document.getElementById("auth-email"),
     signupNickname: document.getElementById("signup-nickname"),
     signupEmail: document.getElementById("signup-email"),
     signupPassword: document.getElementById("signup-password"),
@@ -65,10 +67,11 @@
     verifyAccountButton: document.getElementById("verify-account-button"),
     resendSignupButton: document.getElementById("resend-signup-button"),
     signupVerificationStatus: document.getElementById("signup-verification-status"),
-    signupCodePanel: document.getElementById("signup-code-panel"),
-    signupVerificationCode: document.getElementById("signup-verification-code"),
-    verifySignupCodeButton: document.getElementById("verify-signup-code-button"),
     createAccountButton: document.getElementById("email-signup-button"),
+    signupCompleteView: document.getElementById("signup-complete-view"),
+    signupCompleteNickname: document.getElementById("signup-complete-nickname"),
+    signupCompleteEmail: document.getElementById("signup-complete-email"),
+    finishSignupButton: document.getElementById("finish-signup-button"),
     cloudBestScore: document.getElementById("cloud-best-score"),
     accountFeedback: document.getElementById("account-feedback"),
     loginView: document.getElementById("login-view"),
@@ -133,8 +136,7 @@
   let currentProfile = null;
   let accountView = "login";
   let isPasswordRecovery = false;
-  let pendingSignupEmail = "";
-  let signupEmailVerified = false;
+  let pendingSignup = null;
   let signupAuthEventsSuppressed = false;
   let signupResendInterval = null;
   let signupResendSeconds = 300;
@@ -170,13 +172,49 @@
     ui.accountFeedback.classList.toggle("success", success);
   }
 
+  function getPendingSignup() {
+    if (pendingSignup) return pendingSignup;
+    try {
+      const saved = JSON.parse(localStorage.getItem(PENDING_SIGNUP_KEY) || "null");
+      if (saved && typeof saved.email === "string" && typeof saved.nickname === "string") {
+        pendingSignup = saved;
+      }
+    } catch (error) {
+      setAccountFeedback(`Couldn't restore your pending signup: ${getAuthErrorMessage(error)}`);
+    }
+    return pendingSignup;
+  }
+
+  function persistPendingSignup() {
+    try {
+      localStorage.setItem(PENDING_SIGNUP_KEY, JSON.stringify(pendingSignup));
+      return true;
+    } catch (error) {
+      setAccountFeedback(`Couldn't save your pending signup in this browser: ${getAuthErrorMessage(error)}`);
+      return false;
+    }
+  }
+
+  function clearPendingSignup() {
+    try {
+      localStorage.removeItem(PENDING_SIGNUP_KEY);
+      pendingSignup = null;
+      return true;
+    } catch (error) {
+      setAccountFeedback(`Couldn't clear pending signup details: ${getAuthErrorMessage(error)}`);
+      return false;
+    }
+  }
+
   function setAccountView(view) {
     accountView = view;
     ui.loginView.classList.toggle("hidden", view !== "login");
     ui.signupView.classList.toggle("hidden", view !== "signup");
+    ui.signupCompleteView.classList.toggle("hidden", view !== "signup-complete");
     ui.recoveryRequestView.classList.toggle("hidden", view !== "recovery-request");
     ui.recoveryUpdateView.classList.toggle("hidden", view !== "recovery-update");
     if (view === "recovery-update") ui.accountTitle.textContent = "Reset your password";
+    else if (view === "signup-complete") ui.accountTitle.textContent = "Email verified";
     else if (!authUser) ui.accountTitle.textContent = "Garden account";
   }
 
@@ -223,17 +261,35 @@
     const revision = ++authRevision;
     authUser = user || null;
     currentProfile = null;
-    const showAuthPanel = !authUser || isPasswordRecovery;
+    const savedSignup = authUser ? getPendingSignup() : null;
+    const emailConfirmed = authUser && (authUser.email_confirmed_at || authUser.confirmed_at);
+    const isSignupCompletion = Boolean(
+      savedSignup
+      && emailConfirmed
+      && authUser.email
+      && authUser.email.toLowerCase() === savedSignup.email.toLowerCase()
+    );
+    const showAuthPanel = !authUser || isPasswordRecovery || isSignupCompletion;
     ui.authPanel.classList.toggle("hidden", !showAuthPanel);
-    ui.profilePanel.classList.toggle("hidden", !authUser || isPasswordRecovery);
+    ui.profilePanel.classList.toggle("hidden", !authUser || isPasswordRecovery || isSignupCompletion);
     ui.guestContinue.classList.toggle("hidden", Boolean(authUser));
     ui.accountLink.textContent = authUser ? "Profile" : "Log in / Sign up";
     ui.menuAccountStatus.textContent = authUser ? "Signed in" : "Playing as a guest";
     ui.menuAccountCopy.textContent = authUser ? "· Best score syncs to your profile." : "· Want to save your garden?";
-    ui.accountTitle.textContent = authUser && !isPasswordRecovery ? "Your garden profile" : "Garden account";
+    ui.accountTitle.textContent = isSignupCompletion
+      ? "Email verified"
+      : authUser && !isPasswordRecovery ? "Your garden profile" : "Garden account";
     if (isPasswordRecovery && authUser) {
       setAccountView("recovery-update");
       setAccountFeedback("Choose a new password to finish resetting your account.");
+      return;
+    }
+    if (isSignupCompletion) {
+      ui.signupCompleteNickname.textContent = savedSignup.nickname;
+      ui.signupCompleteEmail.textContent = authUser.email;
+      setAccountView("signup-complete");
+      setAccountFeedback("Your email is verified. Click Create account to finish.", true);
+      showOnly("account");
       return;
     }
     if (!authUser) {
@@ -412,6 +468,28 @@
     ui.signupVerificationStatus.classList.toggle("success", success);
   }
 
+  function showPendingSignup(pending) {
+    pendingSignup = pending;
+    ui.signupNickname.value = pending.nickname;
+    ui.signupEmail.value = pending.email;
+    setSignupFieldsDisabled(true);
+    ui.verifyAccountButton.disabled = true;
+    ui.verifyAccountButton.textContent = "Email sent";
+    ui.createAccountButton.disabled = true;
+    ui.resendSignupButton.classList.remove("hidden");
+    setSignupVerificationStatus("Confirmation link sent. Open it from your email, then return here to finish signup.");
+    setAccountFeedback("Confirmation link sent. Check your email to verify your account.", true);
+    setAccountView("signup");
+    startSignupResendCooldown(pending.sentAt);
+  }
+
+  function restorePendingSignup() {
+    const pending = getPendingSignup();
+    if (!pending) return false;
+    showPendingSignup(pending);
+    return true;
+  }
+
   async function requestSignupVerification() {
     if (!ui.emailSignupForm.reportValidity()) return;
     const nickname = ui.signupNickname.value.trim();
@@ -431,23 +509,27 @@
       setAccountFeedback("Cloud accounts are unavailable. You can continue playing as a guest.");
       return;
     }
-    if (pendingSignupEmail) {
-      setAccountFeedback("A verification code has already been sent. Use the code below or resend it when the timer reaches zero.");
+    if (getPendingSignup()) {
+      showPendingSignup(pendingSignup);
+      setAccountFeedback("A confirmation link has already been sent. Use it or resend after the timer reaches zero.");
       return;
     }
 
     ui.verifyAccountButton.disabled = true;
-    setSignupVerificationStatus("Sending a verification code to your email…");
+    setSignupVerificationStatus("Sending a confirmation link to your email…");
     setAccountFeedback("");
     signupAuthEventsSuppressed = true;
     try {
       const { data, error } = await supabaseClient.auth.signUp({
         email,
         password,
-        options: { data: { nickname } }
+        options: {
+          data: { nickname },
+          emailRedirectTo: window.location.origin
+        }
       });
       if (error) {
-        setAccountFeedback(`Couldn't send the verification code: ${getAuthErrorMessage(error)}`);
+        setAccountFeedback(`Couldn't send the confirmation link: ${getAuthErrorMessage(error)}`);
         setSignupVerificationStatus("");
         return;
       }
@@ -456,33 +538,37 @@
         if (signOutError) {
           setAccountFeedback(`Email confirmation is disabled, and the signup session couldn't be cleared: ${getAuthErrorMessage(signOutError)}`);
         } else {
-          setAccountFeedback("Enable email confirmation in Supabase Auth to require a verification code before account creation.");
+          setAccountFeedback("Enable email confirmation in Supabase Auth to require verification before account creation.");
         }
         setSignupVerificationStatus("");
         return;
       }
 
-      pendingSignupEmail = email;
-      setSignupFieldsDisabled(true);
-      ui.verifyAccountButton.textContent = "Code sent";
-      ui.signupCodePanel.classList.remove("hidden");
-      startSignupResendCooldown();
-      setSignupVerificationStatus("Verification code sent. Enter the code from your email below.");
+      pendingSignup = { email, nickname, sentAt: Date.now() };
+      const stateSaved = persistPendingSignup();
+      showPendingSignup(pendingSignup);
+      if (!stateSaved) {
+        setAccountFeedback("The confirmation email was sent, but this browser couldn't save signup progress. Keep this tab open until you verify.");
+      } else {
+        setAccountFeedback("Confirmation link sent. Open it from your email to verify.", true);
+      }
     } catch (error) {
-      setAccountFeedback(`Couldn't send the verification code: ${getAuthErrorMessage(error)}`);
+      setAccountFeedback(`Couldn't send the confirmation link: ${getAuthErrorMessage(error)}`);
       setSignupVerificationStatus("");
     } finally {
       signupAuthEventsSuppressed = false;
-      if (!pendingSignupEmail) ui.verifyAccountButton.disabled = false;
+      if (!pendingSignup) ui.verifyAccountButton.disabled = false;
     }
   }
 
-  function startSignupResendCooldown() {
+  function startSignupResendCooldown(sentAt = Date.now()) {
     window.clearInterval(signupResendInterval);
-    signupResendSeconds = 300;
+    const secondsSinceSent = Math.max(0, Math.floor((Date.now() - sentAt) / 1000));
+    signupResendSeconds = Math.max(0, 300 - secondsSinceSent);
     ui.resendSignupButton.classList.remove("hidden");
-    ui.resendSignupButton.disabled = true;
+    ui.resendSignupButton.disabled = signupResendSeconds > 0;
     ui.resendSignupButton.textContent = `Resend ${signupResendSeconds}s`;
+    if (signupResendSeconds === 0) return;
     signupResendInterval = window.setInterval(() => {
       signupResendSeconds -= 1;
       if (signupResendSeconds <= 0) {
@@ -497,112 +583,80 @@
     }, 1000);
   }
 
-  async function resendSignupVerificationCode() {
-    if (!supabaseClient || !pendingSignupEmail || signupResendSeconds > 0) {
+  async function resendSignupConfirmationEmail() {
+    const pending = getPendingSignup();
+    if (!supabaseClient || !pending || signupResendSeconds > 0) {
       return;
     }
     ui.resendSignupButton.disabled = true;
     ui.resendSignupButton.textContent = "Sending…";
-    setSignupVerificationStatus("Resending your verification code…");
+    setSignupVerificationStatus("Resending your confirmation link…");
     try {
       const { error } = await supabaseClient.auth.resend({
         type: "signup",
-        email: pendingSignupEmail
+        email: pending.email,
+        options: { emailRedirectTo: window.location.origin }
       });
       if (error) {
         ui.resendSignupButton.disabled = false;
         ui.resendSignupButton.textContent = "Resend 0s";
-        setAccountFeedback(`Couldn't resend the verification code: ${getAuthErrorMessage(error)}`);
+        setAccountFeedback(`Couldn't resend the confirmation link: ${getAuthErrorMessage(error)}`);
         return;
       }
-      startSignupResendCooldown();
-      setSignupVerificationStatus("A new verification code was sent to your email.");
+      pending.sentAt = Date.now();
+      pendingSignup = pending;
+      const stateSaved = persistPendingSignup();
+      startSignupResendCooldown(pending.sentAt);
+      setSignupVerificationStatus("A new confirmation link was sent to your email.");
+      setAccountFeedback(
+        stateSaved
+          ? "A new confirmation link was sent to your email."
+          : "A new link was sent, but signup progress couldn't be saved in this browser.",
+        stateSaved
+      );
     } catch (error) {
       ui.resendSignupButton.disabled = false;
       ui.resendSignupButton.textContent = "Resend 0s";
-      setAccountFeedback(`Couldn't resend the verification code: ${getAuthErrorMessage(error)}`);
+      setAccountFeedback(`Couldn't resend the confirmation link: ${getAuthErrorMessage(error)}`);
     }
   }
 
-  async function verifySignupCode() {
-    if (!supabaseClient || !pendingSignupEmail) return;
-    const token = ui.signupVerificationCode.value.trim();
-    if (!/^\d{6}$/.test(token)) {
-      setAccountFeedback("Enter the six-digit code from your email.");
-      ui.signupVerificationCode.focus();
+  async function finishEmailSignup() {
+    const pending = getPendingSignup();
+    const emailConfirmed = authUser && (authUser.email_confirmed_at || authUser.confirmed_at);
+    if (!supabaseClient || !authUser || !pending || !emailConfirmed
+      || !authUser.email || authUser.email.toLowerCase() !== pending.email.toLowerCase()) {
+      setAccountFeedback("Confirm your email from the link before finishing account creation.");
       return;
     }
-    ui.verifySignupCodeButton.disabled = true;
-    setAccountFeedback("Verifying your email…");
-    signupAuthEventsSuppressed = true;
+
+    setAccountFeedback("Finishing your account…");
     try {
-      const { data, error } = await supabaseClient.auth.verifyOtp({
-        email: pendingSignupEmail,
-        token,
-        type: "signup"
-      });
+      await loadOrCreateProfile(authUser);
+      if (!clearPendingSignup()) {
+        setAccountFeedback("Your profile is ready, but this browser couldn't clear the pending signup. Please try again.");
+        return;
+      }
+      const email = authUser.email;
+      const { error } = await supabaseClient.auth.signOut({ scope: "local" });
       if (error) {
-        setAccountFeedback(`Email verification failed: ${getAuthErrorMessage(error)}`);
-        ui.verifySignupCodeButton.disabled = false;
-        return;
-      }
-      const { error: signOutError } = await supabaseClient.auth.signOut({ scope: "local" });
-      if (signOutError) {
-        signupAuthEventsSuppressed = false;
-        await handleAuthUser(data.user);
-        setAccountFeedback(`Email verified, but the temporary session couldn't be cleared: ${getAuthErrorMessage(signOutError)}`);
+        await handleAuthUser(authUser);
+        setAccountFeedback(`Your account is ready, but sign-out failed: ${getAuthErrorMessage(error)}`);
         return;
       }
 
-      signupEmailVerified = true;
-      window.clearInterval(signupResendInterval);
-      signupResendInterval = null;
-      ui.resendSignupButton.classList.add("hidden");
-      ui.signupCodePanel.classList.add("hidden");
-      ui.verifyAccountButton.textContent = "Email verified";
-      ui.createAccountButton.disabled = false;
-      setSignupVerificationStatus("Email verified. You can now create your account.", true);
-      setAccountFeedback("Email verified. Select Create account to continue to log in.", true);
+      ui.authEmail.value = email;
+      await handleAuthUser(null);
+      setAccountView("login");
+      setAccountFeedback("Account created. Log in with your email and password.", true);
     } catch (error) {
-      setAccountFeedback(`Email verification failed: ${getAuthErrorMessage(error)}`);
-      ui.verifySignupCodeButton.disabled = false;
-    } finally {
-      signupAuthEventsSuppressed = false;
+      setAccountFeedback(`Couldn't finish creating your account: ${getAuthErrorMessage(error)}`);
     }
-  }
-
-  function resetSignupVerification() {
-    window.clearInterval(signupResendInterval);
-    signupResendInterval = null;
-    signupResendSeconds = 300;
-    pendingSignupEmail = "";
-    signupEmailVerified = false;
-    setSignupFieldsDisabled(false);
-    ui.verifyAccountButton.disabled = false;
-    ui.verifyAccountButton.textContent = "Verify account";
-    ui.resendSignupButton.classList.add("hidden");
-    ui.resendSignupButton.disabled = true;
-    ui.resendSignupButton.textContent = "Resend 300s";
-    ui.signupVerificationCode.value = "";
-    ui.signupCodePanel.classList.add("hidden");
-    ui.verifySignupCodeButton.disabled = false;
-    ui.createAccountButton.disabled = true;
-    setSignupVerificationStatus("");
   }
 
   function createEmailAccount(event) {
     event.preventDefault();
-    if (!signupEmailVerified) {
-      setAccountFeedback("Verify your email before creating an account.");
-      return;
-    }
-    const email = pendingSignupEmail;
-    document.getElementById("auth-email").value = email;
-    setSignupFieldsDisabled(false);
-    ui.emailSignupForm.reset();
-    resetSignupVerification();
-    setAccountView("login");
-    setAccountFeedback("Account created. Log in with your email and password.", true);
+    void finishEmailSignup();
   }
 
   function startRecoveryResendCooldown() {
@@ -2040,7 +2094,7 @@
   document.getElementById("close-how-button").addEventListener("click", () => showOnly("menu"));
   document.getElementById("got-it-button").addEventListener("click", () => showOnly("menu"));
   document.getElementById("account-link").addEventListener("click", () => {
-    if (!authUser) setAccountView("login");
+    if (!authUser && !restorePendingSignup()) setAccountView("login");
     showOnly("account");
   });
   document.getElementById("close-account-button").addEventListener("click", () => showOnly("menu"));
@@ -2052,14 +2106,16 @@
   });
   ui.emailSignupForm.addEventListener("submit", event => { void createEmailAccount(event); });
   ui.verifyAccountButton.addEventListener("click", () => { void requestSignupVerification(); });
-  ui.resendSignupButton.addEventListener("click", () => { void resendSignupVerificationCode(); });
-  ui.verifySignupCodeButton.addEventListener("click", () => { void verifySignupCode(); });
+  ui.resendSignupButton.addEventListener("click", () => { void resendSignupConfirmationEmail(); });
+  ui.finishSignupButton.addEventListener("click", () => { void finishEmailSignup(); });
   ui.recoveryRequestForm.addEventListener("submit", event => { void sendPasswordRecovery(event); });
   ui.resendRecoveryButton.addEventListener("click", () => { void sendPasswordRecovery(null, true); });
   ui.recoveryUpdateForm.addEventListener("submit", event => { void updateRecoveredPassword(event); });
   document.getElementById("show-signup-button").addEventListener("click", () => {
-    setAccountView("signup");
-    setAccountFeedback("");
+    if (!restorePendingSignup()) {
+      setAccountView("signup");
+      setAccountFeedback("");
+    }
   });
   document.getElementById("show-login-from-signup").addEventListener("click", () => {
     setAccountView("login");
