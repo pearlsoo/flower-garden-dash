@@ -118,6 +118,46 @@
   let newBestThisRun = false;
   let muted = false;
   let audioContext = null;
+  let masterGain = null;
+  let musicBusGain = null;
+  let effectsBusGain = null;
+  let musicTrackGain = null;
+  let musicTrackName = null;
+  let musicScheduler = null;
+  let musicBarIndex = 0;
+  let nextMusicBarAt = 0;
+  const musicTracks = {
+    menu: {
+      bpm: 76,
+      chords: [
+        [261.63, 329.63, 392, 493.88],
+        [196, 246.94, 293.66, 392],
+        [220, 261.63, 329.63, 392],
+        [174.61, 220, 261.63, 329.63]
+      ],
+      melody: [
+        [523.25, null, 587.33, null, 659.25, null, 587.33, null],
+        [493.88, null, 587.33, null, 659.25, null, 587.33, null],
+        [523.25, null, 659.25, null, 783.99, null, 659.25, null],
+        [587.33, null, 523.25, null, 493.88, null, 523.25, null]
+      ]
+    },
+    gameplay: {
+      bpm: 70,
+      chords: [
+        [220, 261.63, 329.63, 392],
+        [174.61, 220, 261.63, 349.23],
+        [196, 246.94, 293.66, 392],
+        [146.83, 196, 220, 261.63]
+      ],
+      melody: [
+        [440, null, 523.25, null, 493.88, null, 392, null],
+        [440, null, 523.25, null, 587.33, null, 523.25, null],
+        [392, null, 493.88, null, 587.33, null, 493.88, null],
+        [349.23, null, 392, null, 440, null, 392, null]
+      ]
+    }
+  };
   let elapsed = 0;
   let lastTime = 0;
   let beeClock = 0;
@@ -1067,6 +1107,7 @@
     clearMovementInputs();
     showOnly("menu");
     updateHud();
+    resumeAudio();
   }
 
   function setPaused() {
@@ -2000,10 +2041,135 @@
     sortedActors.forEach(actor => actor.type === "bee" ? drawBee(bees[actor.index]) : drawPlayer());
   }
 
-  function playTone(frequency, duration, type = "sine", volume = .045) {
-    if (muted || !window.AudioContext) return;
-    if (!audioContext) audioContext = new window.AudioContext();
-    if (audioContext.state === "suspended") audioContext.resume();
+  function ensureAudioGraph() {
+    const AudioContextConstructor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextConstructor) return false;
+    if (audioContext) return true;
+
+    audioContext = new AudioContextConstructor();
+    masterGain = audioContext.createGain();
+    musicBusGain = audioContext.createGain();
+    effectsBusGain = audioContext.createGain();
+    masterGain.gain.value = muted ? 0 : .82;
+    musicBusGain.gain.value = .28;
+    effectsBusGain.gain.value = 1;
+    musicBusGain.connect(masterGain);
+    effectsBusGain.connect(masterGain);
+    masterGain.connect(audioContext.destination);
+    return true;
+  }
+
+  function scheduleAudioNote(frequency, startAt, duration, volume, type, output, attack) {
+    const oscillator = audioContext.createOscillator();
+    const gain = audioContext.createGain();
+    const attackDuration = Math.min(attack, duration * .35);
+    const releaseDuration = Math.min(.3, duration * .35);
+    const releaseAt = Math.max(startAt + attackDuration, startAt + duration - releaseDuration);
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(frequency, startAt);
+    gain.gain.setValueAtTime(.0001, startAt);
+    gain.gain.exponentialRampToValueAtTime(volume, startAt + attackDuration);
+    gain.gain.setValueAtTime(volume, releaseAt);
+    gain.gain.exponentialRampToValueAtTime(.0001, startAt + duration);
+    oscillator.connect(gain);
+    gain.connect(output);
+    oscillator.start(startAt);
+    oscillator.stop(startAt + duration + .02);
+  }
+
+  function scheduleMusicBar(trackName, barIndex, startAt, output) {
+    const track = musicTracks[trackName];
+    const barDuration = 4 * 60 / track.bpm;
+    const chord = track.chords[barIndex % track.chords.length];
+    const melody = track.melody[barIndex % track.melody.length];
+    chord.forEach((frequency, index) => {
+      scheduleAudioNote(frequency, startAt, barDuration * .96, index === 0 ? .032 : .024, "sine", output, .45);
+    });
+    scheduleAudioNote(chord[0] / 2, startAt, barDuration * .96, .025, "sine", output, .6);
+    melody.forEach((frequency, index) => {
+      if (frequency) {
+        scheduleAudioNote(frequency, startAt + index * barDuration / melody.length, barDuration / melody.length * .78, .032, "sine", output, .06);
+      }
+    });
+  }
+
+  function scheduleMusic() {
+    if (!audioContext || !musicTrackName || !musicTrackGain || muted || audioContext.state !== "running") return;
+    const track = musicTracks[musicTrackName];
+    const barDuration = 4 * 60 / track.bpm;
+    const now = audioContext.currentTime;
+    if (nextMusicBarAt < now - barDuration) {
+      const skippedBars = Math.floor((now - nextMusicBarAt) / barDuration) + 1;
+      musicBarIndex += skippedBars;
+      nextMusicBarAt += skippedBars * barDuration;
+    }
+    while (nextMusicBarAt < now + .25) {
+      scheduleMusicBar(musicTrackName, musicBarIndex, nextMusicBarAt, musicTrackGain);
+      musicBarIndex += 1;
+      nextMusicBarAt += barDuration;
+    }
+  }
+
+  function fadeOutMusicTrack(trackGain) {
+    if (!trackGain || !audioContext) return;
+    const now = audioContext.currentTime;
+    trackGain.gain.cancelScheduledValues(now);
+    trackGain.gain.setTargetAtTime(.0001, now, .06);
+    window.setTimeout(() => trackGain.disconnect(), 1000);
+  }
+
+  function startBackgroundMusic(trackName) {
+    if (!audioContext || !musicBusGain || muted || audioContext.state !== "running") return;
+    if (musicTrackName === trackName && musicScheduler !== null) return;
+    if (musicScheduler !== null) {
+      window.clearInterval(musicScheduler);
+      musicScheduler = null;
+    }
+    fadeOutMusicTrack(musicTrackGain);
+    musicTrackName = trackName;
+    musicBarIndex = 0;
+    nextMusicBarAt = audioContext.currentTime + .05;
+    musicTrackGain = audioContext.createGain();
+    musicTrackGain.gain.setValueAtTime(.0001, audioContext.currentTime);
+    musicTrackGain.gain.linearRampToValueAtTime(1, audioContext.currentTime + .5);
+    musicTrackGain.connect(musicBusGain);
+    scheduleMusic();
+    musicScheduler = window.setInterval(scheduleMusic, 100);
+  }
+
+  function stopBackgroundMusic() {
+    if (musicScheduler !== null) {
+      window.clearInterval(musicScheduler);
+      musicScheduler = null;
+    }
+    const previousGain = musicTrackGain;
+    musicTrackGain = null;
+    musicTrackName = null;
+    fadeOutMusicTrack(previousGain);
+  }
+
+  function syncBackgroundMusic() {
+    if (!audioContext || muted || audioContext.state !== "running") return;
+    const trackName = state === "playing" || state === "paused" || state === "gameover"
+      ? "gameplay"
+      : "menu";
+    startBackgroundMusic(trackName);
+  }
+
+  function resumeAudio() {
+    if (muted || !ensureAudioGraph()) return;
+    if (audioContext.state === "running") {
+      syncBackgroundMusic();
+      return;
+    }
+    void audioContext.resume()
+      .then(syncBackgroundMusic)
+      .catch(error => console.warn("Audio playback could not start:", error));
+  }
+
+  function playTone(frequency, duration, type = "sine", volume = .09) {
+    if (muted || !ensureAudioGraph()) return;
+    if (audioContext.state !== "running") resumeAudio();
     const oscillator = audioContext.createOscillator();
     const gain = audioContext.createGain();
     oscillator.type = type;
@@ -2011,16 +2177,9 @@
     gain.gain.setValueAtTime(volume, audioContext.currentTime);
     gain.gain.exponentialRampToValueAtTime(.001, audioContext.currentTime + duration);
     oscillator.connect(gain);
-    gain.connect(audioContext.destination);
+    gain.connect(effectsBusGain);
     oscillator.start();
     oscillator.stop(audioContext.currentTime + duration);
-  }
-
-  function resumeAudio() {
-    if (!muted && window.AudioContext) {
-      if (!audioContext) audioContext = new window.AudioContext();
-      if (audioContext.state === "suspended") audioContext.resume();
-    }
   }
 
   function collectFlower(index) {
@@ -2034,8 +2193,8 @@
       saveBest();
     }
     updateHud();
-    playTone(740, .16);
-    setTimeout(() => playTone(990, .2, "sine", .035), 65);
+    playTone(740, .16, "sine", .14);
+    setTimeout(() => playTone(990, .2, "sine", .11), 65);
   }
 
   function collectHeart() {
@@ -2043,8 +2202,8 @@
     hearts = Math.min(HEARTS, hearts + 1);
     heartSpawnAt = null;
     updateHud();
-    playTone(880, .2, "sine", .05);
-    setTimeout(() => playTone(1100, .22, "sine", .04), 75);
+    playTone(880, .2, "sine", .12);
+    setTimeout(() => playTone(1100, .22, "sine", .1), 75);
   }
 
   function hitBee() {
@@ -2053,7 +2212,7 @@
     player.hurtFor = .38;
     if (hearts > 0 && !heartPickup && heartSpawnAt === null) heartSpawnAt = runElapsed + 60 + random() * 60;
     updateHud();
-    playTone(155, .22, "triangle", .065);
+    playTone(155, .22, "triangle", .17);
     if (hearts <= 0) {
       state = "gameover";
       ui.stage.classList.remove("is-playing");
@@ -2273,11 +2432,24 @@
     muted = !ui.sound.checked;
     ui.soundState.textContent = muted ? "Off" : "On";
     ui.sound.setAttribute("aria-checked", String(ui.sound.checked));
-    if (!muted) {
+    if (audioContext && masterGain) {
+      masterGain.gain.setTargetAtTime(muted ? 0 : .82, audioContext.currentTime, .04);
+    }
+    if (muted) {
+      stopBackgroundMusic();
+    } else {
       resumeAudio();
-      playTone(660, .12);
+      playTone(660, .055, "sine", .045);
     }
   });
+  document.addEventListener("click", event => {
+    if (!(event.target instanceof Element)) return;
+    const control = event.target.closest("button, a[href], input[type='checkbox'], [role='button'], [role='switch'], label.sound-toggle");
+    if (!control || control.disabled || control.getAttribute("aria-disabled") === "true") return;
+    playTone(520, .05, "sine", .035);
+  });
+  window.addEventListener("click", resumeAudio);
+  window.addEventListener("keydown", resumeAudio);
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   ui.touchControls.querySelectorAll("button[data-direction]").forEach(button => {
@@ -2302,5 +2474,6 @@
   resetRun();
   resizeCanvas();
   initializeSupabase();
+  resumeAudio();
   requestAnimationFrame(frame);
 })();
