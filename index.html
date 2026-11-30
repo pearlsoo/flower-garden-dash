@@ -103,27 +103,98 @@
             <p class="eyebrow">Your garden, saved</p>
             <h2 id="account-title">Garden account</h2>
             <div id="auth-panel">
-              <p class="card-copy">Sign in to sync your best score, or keep playing as a guest. Guest scores stay saved in this browser.</p>
-              <button class="button button-google" id="google-signin-button" type="button">Continue with Google</button>
-              <p class="auth-divider">or use email</p>
-              <form id="email-auth-form" class="account-form">
-                <label for="auth-email">Email</label>
-                <input id="auth-email" name="email" type="email" autocomplete="email" required>
-                <label for="auth-password">Password</label>
-                <input id="auth-password" name="password" type="password" autocomplete="current-password" required>
-                <div class="menu-buttons account-buttons">
-                  <button class="button button-primary" id="email-signin-button" type="submit">Sign in</button>
-                  <button class="button button-soft" id="email-signup-button" type="button">Create account</button>
-                </div>
-              </form>
+              <section id="login-view">
+                <p class="card-copy">Sign in to sync your best score, or keep playing as a guest. Guest scores stay saved in this browser.</p>
+                <button class="button button-google" id="google-signin-login" type="button">Continue with Google</button>
+                <p class="auth-divider">or sign in with email</p>
+                <form id="email-auth-form" class="account-form">
+                  <label for="auth-email">Email</label>
+                  <input id="auth-email" name="email" type="email" autocomplete="email" required>
+                  <label for="auth-password">Password</label>
+                  <div class="password-field">
+                    <input id="auth-password" name="password" type="password" autocomplete="current-password" required>
+                    <button class="password-toggle" type="button" data-password-toggle="auth-password" aria-label="Show password" aria-pressed="false">Show</button>
+                  </div>
+                  <button class="inline-link forgot-password-link" id="forgot-password-link" type="button">Forgot password?</button>
+                  <div class="menu-buttons account-buttons">
+                    <button class="button button-primary" id="email-signin-button" type="submit">Log in</button>
+                  </div>
+                </form>
+                <p class="account-switch">Don't have an account yet? <button class="inline-link" id="show-signup-button" type="button">Create an account</button></p>
+              </section>
+              <section id="signup-view" class="hidden">
+                <p class="card-copy">Create an account to save your garden across devices.</p>
+                <button class="button button-google" id="google-signin-signup" type="button">Continue with Google</button>
+                <p class="auth-divider">or create an account with email</p>
+                <form id="email-signup-form" class="account-form">
+                  <label for="signup-nickname">Nickname</label>
+                  <input id="signup-nickname" name="nickname" type="text" maxlength="30" autocomplete="nickname" required>
+                  <label for="signup-email">Email</label>
+                  <input id="signup-email" name="email" type="email" autocomplete="email" required>
+                  <div class="verification-row">
+                    <button class="inline-link" id="verify-account-button" type="button">Verify account</button>
+                    <button class="inline-link hidden" id="resend-signup-button" type="button" disabled>Resend 300s</button>
+                  </div>
+                  <p class="account-note hidden" id="signup-verification-status" role="status" aria-live="polite"></p>
+                  <div class="signup-code-panel hidden" id="signup-code-panel">
+                    <label for="signup-verification-code">Email verification code</label>
+                    <div class="verification-code-controls">
+                      <input id="signup-verification-code" name="verificationCode" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" aria-label="Six-digit email verification code">
+                      <button class="button button-soft" id="verify-signup-code-button" type="button">Verify code</button>
+                    </div>
+                  </div>
+                  <label for="signup-password">Password</label>
+                  <div class="password-field">
+                    <input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="6" required>
+                    <button class="password-toggle" type="button" data-password-toggle="signup-password" aria-label="Show password" aria-pressed="false">Show</button>
+                  </div>
+                  <label for="signup-password-repeat">Repeat password</label>
+                  <div class="password-field">
+                    <input id="signup-password-repeat" name="passwordRepeat" type="password" autocomplete="new-password" minlength="6" required>
+                    <button class="password-toggle" type="button" data-password-toggle="signup-password-repeat" aria-label="Show password" aria-pressed="false">Show</button>
+                  </div>
+                  <div class="menu-buttons account-buttons">
+                    <button class="button button-primary" id="email-signup-button" type="submit" disabled>Create account</button>
+                  </div>
+                </form>
+                <p class="account-switch">Already have an account? <button class="inline-link" id="show-login-from-signup" type="button">Log in</button></p>
+              </section>
+              <section id="recovery-request-view" class="hidden">
+                <p class="card-copy">Enter your email and we'll send a secure password-reset link.</p>
+                <form id="recovery-request-form" class="account-form">
+                  <label for="recovery-email">Email</label>
+                  <input id="recovery-email" name="email" type="email" autocomplete="email" required>
+                  <div class="menu-buttons account-buttons">
+                    <button class="button button-primary" id="send-recovery-button" type="submit">Send reset link</button>
+                  </div>
+                </form>
+                <p class="account-switch hidden" id="recovery-resend-wrap">Didn't get it? <button class="inline-link" id="resend-recovery-button" type="button" disabled>Resend reset link (300s)</button></p>
+                <p class="account-switch"><button class="inline-link" id="show-login-from-recovery" type="button">Back to log in</button></p>
+              </section>
+              <section id="recovery-update-view" class="hidden">
+                <p class="card-copy">Choose a new password for your garden account.</p>
+                <form id="recovery-update-form" class="account-form">
+                  <label for="recovery-new-password">New password</label>
+                  <div class="password-field">
+                    <input id="recovery-new-password" name="password" type="password" autocomplete="new-password" minlength="6" required>
+                    <button class="password-toggle" type="button" data-password-toggle="recovery-new-password" aria-label="Show password" aria-pressed="false">Show</button>
+                  </div>
+                  <label for="recovery-repeat-password">Repeat new password</label>
+                  <div class="password-field">
+                    <input id="recovery-repeat-password" name="passwordRepeat" type="password" autocomplete="new-password" minlength="6" required>
+                    <button class="password-toggle" type="button" data-password-toggle="recovery-repeat-password" aria-label="Show password" aria-pressed="false">Show</button>
+                  </div>
+                  <div class="menu-buttons account-buttons">
+                    <button class="button button-primary" id="update-password-button" type="submit">Update password</button>
+                  </div>
+                </form>
+              </section>
             </div>
             <div id="profile-panel" class="hidden">
               <p class="account-note">Signed in as <strong id="account-email"></strong></p>
               <form id="profile-form" class="account-form">
-                <label for="profile-username">Username <span>(1–15 characters)</span></label>
-                <input id="profile-username" name="username" type="text" maxlength="15" autocomplete="username" required>
-                <label for="profile-display-name">Display name <span>(optional)</span></label>
-                <input id="profile-display-name" name="displayName" type="text" autocomplete="name">
+                <label for="profile-nickname">Nickname</label>
+                <input id="profile-nickname" name="nickname" type="text" maxlength="30" autocomplete="nickname" required>
                 <p class="account-note">Cloud best score: <strong id="cloud-best-score">0</strong></p>
                 <button class="button button-primary" id="save-profile-button" type="submit">Save profile</button>
               </form>

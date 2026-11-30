@@ -1,4 +1,7 @@
 ALTER TABLE public.profiles
+  ALTER COLUMN username DROP NOT NULL;
+
+ALTER TABLE public.profiles
   DROP CONSTRAINT IF EXISTS flower_profiles_username_max_15;
 ALTER TABLE public.profiles
   ADD CONSTRAINT flower_profiles_username_max_15

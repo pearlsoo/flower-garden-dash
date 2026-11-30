@@ -57,15 +57,33 @@
     authPanel: document.getElementById("auth-panel"),
     profilePanel: document.getElementById("profile-panel"),
     accountEmail: document.getElementById("account-email"),
-    profileUsername: document.getElementById("profile-username"),
-    profileDisplayName: document.getElementById("profile-display-name"),
+    profileNickname: document.getElementById("profile-nickname"),
+    signupNickname: document.getElementById("signup-nickname"),
+    signupEmail: document.getElementById("signup-email"),
+    signupPassword: document.getElementById("signup-password"),
+    signupPasswordRepeat: document.getElementById("signup-password-repeat"),
+    verifyAccountButton: document.getElementById("verify-account-button"),
+    resendSignupButton: document.getElementById("resend-signup-button"),
+    signupVerificationStatus: document.getElementById("signup-verification-status"),
+    signupCodePanel: document.getElementById("signup-code-panel"),
+    signupVerificationCode: document.getElementById("signup-verification-code"),
+    verifySignupCodeButton: document.getElementById("verify-signup-code-button"),
+    createAccountButton: document.getElementById("email-signup-button"),
     cloudBestScore: document.getElementById("cloud-best-score"),
     accountFeedback: document.getElementById("account-feedback"),
-    googleSignin: document.getElementById("google-signin-button"),
+    loginView: document.getElementById("login-view"),
+    signupView: document.getElementById("signup-view"),
+    recoveryRequestView: document.getElementById("recovery-request-view"),
+    recoveryUpdateView: document.getElementById("recovery-update-view"),
+    googleSigninButtons: document.querySelectorAll(".button-google"),
     emailAuthForm: document.getElementById("email-auth-form"),
+    emailSignupForm: document.getElementById("email-signup-form"),
+    recoveryRequestForm: document.getElementById("recovery-request-form"),
+    recoveryUpdateForm: document.getElementById("recovery-update-form"),
+    sendRecoveryButton: document.getElementById("send-recovery-button"),
+    recoveryResendWrap: document.getElementById("recovery-resend-wrap"),
+    resendRecoveryButton: document.getElementById("resend-recovery-button"),
     profileForm: document.getElementById("profile-form"),
-    signinButton: document.getElementById("email-signin-button"),
-    signupButton: document.getElementById("email-signup-button"),
     signoutButton: document.getElementById("signout-button"),
     guestContinue: document.getElementById("account-ok-button")
   };
@@ -113,6 +131,15 @@
   let supabaseClient = null;
   let authUser = null;
   let currentProfile = null;
+  let accountView = "login";
+  let isPasswordRecovery = false;
+  let pendingSignupEmail = "";
+  let signupEmailVerified = false;
+  let signupAuthEventsSuppressed = false;
+  let signupResendInterval = null;
+  let signupResendSeconds = 300;
+  let recoveryResendInterval = null;
+  let recoveryResendSeconds = 300;
   let authRevision = 0;
   let bestSyncInProgress = false;
   let previousBeePositions = bees.map(bee => ({ x: bee.x, y: bee.y }));
@@ -143,31 +170,22 @@
     ui.accountFeedback.classList.toggle("success", success);
   }
 
+  function setAccountView(view) {
+    accountView = view;
+    ui.loginView.classList.toggle("hidden", view !== "login");
+    ui.signupView.classList.toggle("hidden", view !== "signup");
+    ui.recoveryRequestView.classList.toggle("hidden", view !== "recovery-request");
+    ui.recoveryUpdateView.classList.toggle("hidden", view !== "recovery-update");
+    if (view === "recovery-update") ui.accountTitle.textContent = "Reset your password";
+    else if (!authUser) ui.accountTitle.textContent = "Garden account";
+  }
+
   function getAuthErrorMessage(error) {
-    if (error && error.code === "23505") return "That username is already taken. Please choose another.";
     return error && error.message ? error.message : "Something went wrong. Please try again.";
   }
 
-  function randomUsernameSuffix() {
-    const values = new Uint32Array(1);
-    if (window.crypto && window.crypto.getRandomValues) {
-      window.crypto.getRandomValues(values);
-      return values[0].toString(36).padStart(7, "0").slice(-6);
-    }
-    return Math.floor(Math.random() * 2176782336).toString(36).padStart(6, "0");
-  }
-
-  function suggestedUsername(user) {
-    const metadata = user.user_metadata || {};
-    const suggestion = metadata.user_name
-      || metadata.preferred_username
-      || (user.email ? user.email.split("@")[0] : "")
-      || "garden";
-    return suggestion.replace(/[^a-zA-Z0-9_]/g, "").slice(0, 8) || "garden";
-  }
-
   async function loadOrCreateProfile(user) {
-    const columns = "id, username, display_name, best_score, updated_at";
+    const columns = "id, display_name, best_score, updated_at";
     const { data: existing, error: readError } = await supabaseClient
       .from("profiles")
       .select(columns)
@@ -177,47 +195,49 @@
     if (existing) return existing;
 
     const metadata = user.user_metadata || {};
-    const displayName = metadata.full_name || metadata.name || null;
-    const base = suggestedUsername(user);
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const username = `${base.slice(0, 8)}${randomUsernameSuffix()}`.slice(0, 15);
-      const { data: created, error: insertError } = await supabaseClient
-        .from("profiles")
-        .insert({
-          id: user.id,
-          username,
-          display_name: displayName,
-          best_score: 0,
-          updated_at: new Date().toISOString()
-        })
-        .select(columns)
-        .single();
-      if (!insertError) return created;
-      if (insertError.code !== "23505") throw insertError;
+    const displayName = metadata.nickname || metadata.full_name || metadata.name || null;
+    const { data: created, error: insertError } = await supabaseClient
+      .from("profiles")
+      .insert({
+        id: user.id,
+        display_name: displayName,
+        best_score: 0,
+        updated_at: new Date().toISOString()
+      })
+      .select(columns)
+      .single();
+    if (!insertError) return created;
+    if (insertError.code !== "23505") throw insertError;
 
-      const { data: racedProfile, error: rereadError } = await supabaseClient
-        .from("profiles")
-        .select(columns)
-        .eq("id", user.id)
-        .maybeSingle();
-      if (rereadError) throw rereadError;
-      if (racedProfile) return racedProfile;
-    }
-    throw new Error("Could not reserve a unique username. Please try signing in again.");
+    const { data: racedProfile, error: rereadError } = await supabaseClient
+      .from("profiles")
+      .select(columns)
+      .eq("id", user.id)
+      .maybeSingle();
+    if (rereadError) throw rereadError;
+    if (racedProfile) return racedProfile;
+    throw insertError;
   }
 
   async function handleAuthUser(user) {
     const revision = ++authRevision;
     authUser = user || null;
     currentProfile = null;
-    ui.authPanel.classList.toggle("hidden", Boolean(authUser));
-    ui.profilePanel.classList.toggle("hidden", !authUser);
+    const showAuthPanel = !authUser || isPasswordRecovery;
+    ui.authPanel.classList.toggle("hidden", !showAuthPanel);
+    ui.profilePanel.classList.toggle("hidden", !authUser || isPasswordRecovery);
     ui.guestContinue.classList.toggle("hidden", Boolean(authUser));
     ui.accountLink.textContent = authUser ? "Profile" : "Log in / Sign up";
     ui.menuAccountStatus.textContent = authUser ? "Signed in" : "Playing as a guest";
     ui.menuAccountCopy.textContent = authUser ? "· Best score syncs to your profile." : "· Want to save your garden?";
-    ui.accountTitle.textContent = authUser ? "Your garden profile" : "Garden account";
+    ui.accountTitle.textContent = authUser && !isPasswordRecovery ? "Your garden profile" : "Garden account";
+    if (isPasswordRecovery && authUser) {
+      setAccountView("recovery-update");
+      setAccountFeedback("Choose a new password to finish resetting your account.");
+      return;
+    }
     if (!authUser) {
+      setAccountView("login");
       ui.cloudBestScore.textContent = "0";
       if (supabaseClient) setAccountFeedback("Signed out. You can continue playing as a guest.", true);
       return;
@@ -229,8 +249,10 @@
       const profile = await loadOrCreateProfile(authUser);
       if (revision !== authRevision) return;
       currentProfile = profile;
-      ui.profileUsername.value = profile.username || "";
-      ui.profileDisplayName.value = profile.display_name || "";
+      ui.profileNickname.value = profile.display_name || "";
+      if (profile.display_name) {
+        ui.menuAccountStatus.textContent = `Welcome back, ${profile.display_name}`;
+      }
       const cloudBest = Math.max(0, Number(profile.best_score) || 0);
       ui.cloudBestScore.textContent = String(cloudBest);
       best = Math.max(best, cloudBest);
@@ -314,7 +336,14 @@
     }
     try {
       supabaseClient = window.supabase.createClient(config.url, config.anonKey);
-      supabaseClient.auth.onAuthStateChange((_event, session) => {
+      supabaseClient.auth.onAuthStateChange((event, session) => {
+        if (signupAuthEventsSuppressed) return;
+        if (event === "PASSWORD_RECOVERY") {
+          isPasswordRecovery = true;
+          setAccountView("recovery-update");
+        } else if (event === "USER_UPDATED") {
+          isPasswordRecovery = false;
+        }
         window.setTimeout(() => {
           void handleAuthUser(session ? session.user : null);
         }, 0);
@@ -348,44 +377,320 @@
     }
   }
 
-  async function submitEmailAuth(createAccount) {
+  async function submitEmailAuth() {
     if (!supabaseClient) {
       setAccountFeedback("Cloud accounts are unavailable. You can continue playing as a guest.");
       return;
     }
     const email = document.getElementById("auth-email").value.trim();
     const password = document.getElementById("auth-password").value;
-    setAccountFeedback(createAccount ? "Creating your account…" : "Signing in…");
+    setAccountFeedback("Logging in…");
     try {
-      const result = createAccount
-        ? await supabaseClient.auth.signUp({
-          email,
-          password,
-          options: { emailRedirectTo: window.location.origin }
-        })
-        : await supabaseClient.auth.signInWithPassword({ email, password });
+      const result = await supabaseClient.auth.signInWithPassword({ email, password });
       if (result.error) {
-        setAccountFeedback(`${createAccount ? "Sign-up" : "Sign-in"} failed: ${getAuthErrorMessage(result.error)}`);
+        setAccountFeedback(`Log in failed: ${getAuthErrorMessage(result.error)}`);
         return;
       }
-      if (createAccount && !result.data.session) {
-        setAccountFeedback("Check your email for a confirmation link, then return here to sign in.", true);
-      } else {
-        setAccountFeedback(createAccount ? "Account created. Loading your profile…" : "Signed in. Loading your profile…", true);
+      setAccountFeedback("Logged in. Loading your profile…", true);
+    } catch (error) {
+      setAccountFeedback(`Log in failed: ${getAuthErrorMessage(error)}`);
+    }
+  }
+
+  function setSignupFieldsDisabled(disabled) {
+    [
+      ui.signupNickname,
+      ui.signupEmail,
+      ui.signupPassword,
+      ui.signupPasswordRepeat
+    ].forEach(input => { input.disabled = disabled; });
+  }
+
+  function setSignupVerificationStatus(message, success = false) {
+    ui.signupVerificationStatus.textContent = message;
+    ui.signupVerificationStatus.classList.toggle("hidden", !message);
+    ui.signupVerificationStatus.classList.toggle("success", success);
+  }
+
+  async function requestSignupVerification() {
+    if (!ui.emailSignupForm.reportValidity()) return;
+    const nickname = ui.signupNickname.value.trim();
+    const email = ui.signupEmail.value.trim();
+    const password = ui.signupPassword.value;
+    const repeatedPassword = ui.signupPasswordRepeat.value;
+    if (!nickname || !email) {
+      setAccountFeedback("Enter your nickname and email address.");
+      return;
+    }
+    if (password !== repeatedPassword) {
+      setAccountFeedback("The passwords don't match.");
+      ui.signupPasswordRepeat.focus();
+      return;
+    }
+    if (!supabaseClient) {
+      setAccountFeedback("Cloud accounts are unavailable. You can continue playing as a guest.");
+      return;
+    }
+    if (pendingSignupEmail) {
+      setAccountFeedback("A verification code has already been sent. Use the code below or resend it when the timer reaches zero.");
+      return;
+    }
+
+    ui.verifyAccountButton.disabled = true;
+    setSignupVerificationStatus("Sending a verification code to your email…");
+    setAccountFeedback("");
+    signupAuthEventsSuppressed = true;
+    try {
+      const { data, error } = await supabaseClient.auth.signUp({
+        email,
+        password,
+        options: { data: { nickname } }
+      });
+      if (error) {
+        setAccountFeedback(`Couldn't send the verification code: ${getAuthErrorMessage(error)}`);
+        setSignupVerificationStatus("");
+        return;
+      }
+      if (data.session) {
+        const { error: signOutError } = await supabaseClient.auth.signOut({ scope: "local" });
+        if (signOutError) {
+          setAccountFeedback(`Email confirmation is disabled, and the signup session couldn't be cleared: ${getAuthErrorMessage(signOutError)}`);
+        } else {
+          setAccountFeedback("Enable email confirmation in Supabase Auth to require a verification code before account creation.");
+        }
+        setSignupVerificationStatus("");
+        return;
+      }
+
+      pendingSignupEmail = email;
+      setSignupFieldsDisabled(true);
+      ui.verifyAccountButton.textContent = "Code sent";
+      ui.signupCodePanel.classList.remove("hidden");
+      startSignupResendCooldown();
+      setSignupVerificationStatus("Verification code sent. Enter the code from your email below.");
+    } catch (error) {
+      setAccountFeedback(`Couldn't send the verification code: ${getAuthErrorMessage(error)}`);
+      setSignupVerificationStatus("");
+    } finally {
+      signupAuthEventsSuppressed = false;
+      if (!pendingSignupEmail) ui.verifyAccountButton.disabled = false;
+    }
+  }
+
+  function startSignupResendCooldown() {
+    window.clearInterval(signupResendInterval);
+    signupResendSeconds = 300;
+    ui.resendSignupButton.classList.remove("hidden");
+    ui.resendSignupButton.disabled = true;
+    ui.resendSignupButton.textContent = `Resend ${signupResendSeconds}s`;
+    signupResendInterval = window.setInterval(() => {
+      signupResendSeconds -= 1;
+      if (signupResendSeconds <= 0) {
+        signupResendSeconds = 0;
+        window.clearInterval(signupResendInterval);
+        signupResendInterval = null;
+        ui.resendSignupButton.disabled = false;
+        ui.resendSignupButton.textContent = "Resend 0s";
+        return;
+      }
+      ui.resendSignupButton.textContent = `Resend ${signupResendSeconds}s`;
+    }, 1000);
+  }
+
+  async function resendSignupVerificationCode() {
+    if (!supabaseClient || !pendingSignupEmail || signupResendSeconds > 0) {
+      return;
+    }
+    ui.resendSignupButton.disabled = true;
+    ui.resendSignupButton.textContent = "Sending…";
+    setSignupVerificationStatus("Resending your verification code…");
+    try {
+      const { error } = await supabaseClient.auth.resend({
+        type: "signup",
+        email: pendingSignupEmail
+      });
+      if (error) {
+        ui.resendSignupButton.disabled = false;
+        ui.resendSignupButton.textContent = "Resend 0s";
+        setAccountFeedback(`Couldn't resend the verification code: ${getAuthErrorMessage(error)}`);
+        return;
+      }
+      startSignupResendCooldown();
+      setSignupVerificationStatus("A new verification code was sent to your email.");
+    } catch (error) {
+      ui.resendSignupButton.disabled = false;
+      ui.resendSignupButton.textContent = "Resend 0s";
+      setAccountFeedback(`Couldn't resend the verification code: ${getAuthErrorMessage(error)}`);
+    }
+  }
+
+  async function verifySignupCode() {
+    if (!supabaseClient || !pendingSignupEmail) return;
+    const token = ui.signupVerificationCode.value.trim();
+    if (!/^\d{6}$/.test(token)) {
+      setAccountFeedback("Enter the six-digit code from your email.");
+      ui.signupVerificationCode.focus();
+      return;
+    }
+    ui.verifySignupCodeButton.disabled = true;
+    setAccountFeedback("Verifying your email…");
+    signupAuthEventsSuppressed = true;
+    try {
+      const { data, error } = await supabaseClient.auth.verifyOtp({
+        email: pendingSignupEmail,
+        token,
+        type: "signup"
+      });
+      if (error) {
+        setAccountFeedback(`Email verification failed: ${getAuthErrorMessage(error)}`);
+        ui.verifySignupCodeButton.disabled = false;
+        return;
+      }
+      const { error: signOutError } = await supabaseClient.auth.signOut({ scope: "local" });
+      if (signOutError) {
+        signupAuthEventsSuppressed = false;
+        await handleAuthUser(data.user);
+        setAccountFeedback(`Email verified, but the temporary session couldn't be cleared: ${getAuthErrorMessage(signOutError)}`);
+        return;
+      }
+
+      signupEmailVerified = true;
+      window.clearInterval(signupResendInterval);
+      signupResendInterval = null;
+      ui.resendSignupButton.classList.add("hidden");
+      ui.signupCodePanel.classList.add("hidden");
+      ui.verifyAccountButton.textContent = "Email verified";
+      ui.createAccountButton.disabled = false;
+      setSignupVerificationStatus("Email verified. You can now create your account.", true);
+      setAccountFeedback("Email verified. Select Create account to continue to log in.", true);
+    } catch (error) {
+      setAccountFeedback(`Email verification failed: ${getAuthErrorMessage(error)}`);
+      ui.verifySignupCodeButton.disabled = false;
+    } finally {
+      signupAuthEventsSuppressed = false;
+    }
+  }
+
+  function resetSignupVerification() {
+    window.clearInterval(signupResendInterval);
+    signupResendInterval = null;
+    signupResendSeconds = 300;
+    pendingSignupEmail = "";
+    signupEmailVerified = false;
+    setSignupFieldsDisabled(false);
+    ui.verifyAccountButton.disabled = false;
+    ui.verifyAccountButton.textContent = "Verify account";
+    ui.resendSignupButton.classList.add("hidden");
+    ui.resendSignupButton.disabled = true;
+    ui.resendSignupButton.textContent = "Resend 300s";
+    ui.signupVerificationCode.value = "";
+    ui.signupCodePanel.classList.add("hidden");
+    ui.verifySignupCodeButton.disabled = false;
+    ui.createAccountButton.disabled = true;
+    setSignupVerificationStatus("");
+  }
+
+  function createEmailAccount(event) {
+    event.preventDefault();
+    if (!signupEmailVerified) {
+      setAccountFeedback("Verify your email before creating an account.");
+      return;
+    }
+    const email = pendingSignupEmail;
+    document.getElementById("auth-email").value = email;
+    setSignupFieldsDisabled(false);
+    ui.emailSignupForm.reset();
+    resetSignupVerification();
+    setAccountView("login");
+    setAccountFeedback("Account created. Log in with your email and password.", true);
+  }
+
+  function startRecoveryResendCooldown() {
+    window.clearInterval(recoveryResendInterval);
+    recoveryResendSeconds = 300;
+    ui.recoveryResendWrap.classList.remove("hidden");
+    ui.resendRecoveryButton.disabled = true;
+    ui.resendRecoveryButton.textContent = `Resend reset link (${recoveryResendSeconds}s)`;
+    recoveryResendInterval = window.setInterval(() => {
+      recoveryResendSeconds -= 1;
+      if (recoveryResendSeconds <= 0) {
+        window.clearInterval(recoveryResendInterval);
+        recoveryResendInterval = null;
+        ui.resendRecoveryButton.disabled = false;
+        ui.resendRecoveryButton.textContent = "Resend reset link";
+        return;
+      }
+      ui.resendRecoveryButton.textContent = `Resend reset link (${recoveryResendSeconds}s)`;
+    }, 1000);
+  }
+
+  async function sendPasswordRecovery(event, isResend = false) {
+    if (event) event.preventDefault();
+    if (!supabaseClient) {
+      setAccountFeedback("Cloud accounts are unavailable. You can continue playing as a guest.");
+      return;
+    }
+    const email = document.getElementById("recovery-email").value.trim();
+    const requestButton = isResend ? ui.resendRecoveryButton : ui.sendRecoveryButton;
+    requestButton.disabled = true;
+    setAccountFeedback("Sending password reset link…");
+    try {
+      const { error } = await supabaseClient.auth.resetPasswordForEmail(email, {
+        redirectTo: window.location.origin
+      });
+      if (error) {
+        requestButton.disabled = false;
+        setAccountFeedback(`Couldn't send the reset link: ${getAuthErrorMessage(error)}`);
+        return;
+      }
+      ui.sendRecoveryButton.disabled = true;
+      startRecoveryResendCooldown();
+      setAccountFeedback("If an account exists for that email, a password reset link is on its way.", true);
+    } catch (error) {
+      requestButton.disabled = false;
+      setAccountFeedback(`Couldn't send the reset link: ${getAuthErrorMessage(error)}`);
+    }
+  }
+
+  async function updateRecoveredPassword(event) {
+    event.preventDefault();
+    const password = document.getElementById("recovery-new-password").value;
+    const repeatedPassword = document.getElementById("recovery-repeat-password").value;
+    if (password !== repeatedPassword) {
+      setAccountFeedback("The passwords don't match.");
+      document.getElementById("recovery-repeat-password").focus();
+      return;
+    }
+    if (!supabaseClient || !authUser) {
+      setAccountFeedback("Open the password reset link from your email to continue.");
+      return;
+    }
+    setAccountFeedback("Updating your password…");
+    try {
+      const { error } = await supabaseClient.auth.updateUser({ password });
+      if (error) {
+        setAccountFeedback(`Couldn't update your password: ${getAuthErrorMessage(error)}`);
+        return;
+      }
+      isPasswordRecovery = false;
+      setAccountView("login");
+      setAccountFeedback("Password updated. You can now log in with your new password.", true);
+      const { error: signOutError } = await supabaseClient.auth.signOut();
+      if (signOutError) {
+        setAccountFeedback(`Password updated, but couldn't sign out: ${getAuthErrorMessage(signOutError)}`);
       }
     } catch (error) {
-      setAccountFeedback(`${createAccount ? "Sign-up" : "Sign-in"} failed: ${getAuthErrorMessage(error)}`);
+      setAccountFeedback(`Couldn't update your password: ${getAuthErrorMessage(error)}`);
     }
   }
 
   async function saveProfile(event) {
     event.preventDefault();
     if (!supabaseClient || !authUser || !currentProfile) return;
-    const username = ui.profileUsername.value.trim();
-    const displayName = ui.profileDisplayName.value.trim();
-    if (!username || username.length > 15) {
-      setAccountFeedback("Username must contain between 1 and 15 characters.");
-      ui.profileUsername.focus();
+    const nickname = ui.profileNickname.value.trim();
+    if (!nickname || nickname.length > 30) {
+      setAccountFeedback("Nickname must contain between 1 and 30 characters.");
+      ui.profileNickname.focus();
       return;
     }
     setAccountFeedback("Saving your profile…");
@@ -393,22 +698,21 @@
       const { data, error } = await supabaseClient
         .from("profiles")
         .update({
-          username,
-          display_name: displayName || null,
+          display_name: nickname,
           updated_at: new Date().toISOString()
         })
         .eq("id", authUser.id)
-        .select("id, username, display_name, best_score, updated_at")
+        .select("id, display_name, best_score, updated_at")
         .single();
       if (error) {
         setAccountFeedback(`Couldn't save your profile: ${getAuthErrorMessage(error)}`);
         return;
       }
       currentProfile = { ...currentProfile, ...data };
-      ui.profileUsername.value = data.username || "";
-      ui.profileDisplayName.value = data.display_name || "";
+      ui.profileNickname.value = data.display_name || "";
+      ui.menuAccountStatus.textContent = `Welcome back, ${data.display_name}`;
       ui.cloudBestScore.textContent = String(Number(data.best_score) || 0);
-      setAccountFeedback("Profile saved.", true);
+      setAccountFeedback("Nickname saved.", true);
     } catch (error) {
       setAccountFeedback(`Couldn't save your profile: ${getAuthErrorMessage(error)}`);
     }
@@ -1735,17 +2039,50 @@
   document.getElementById("how-button").addEventListener("click", () => showOnly("how"));
   document.getElementById("close-how-button").addEventListener("click", () => showOnly("menu"));
   document.getElementById("got-it-button").addEventListener("click", () => showOnly("menu"));
-  document.getElementById("account-link").addEventListener("click", () => showOnly("account"));
+  document.getElementById("account-link").addEventListener("click", () => {
+    if (!authUser) setAccountView("login");
+    showOnly("account");
+  });
   document.getElementById("close-account-button").addEventListener("click", () => showOnly("menu"));
   document.getElementById("account-ok-button").addEventListener("click", () => showOnly("menu"));
-  ui.googleSignin.addEventListener("click", () => { void signInWithGoogle(); });
+  ui.googleSigninButtons.forEach(button => button.addEventListener("click", () => { void signInWithGoogle(); }));
   ui.emailAuthForm.addEventListener("submit", event => {
     event.preventDefault();
-    void submitEmailAuth(false);
+    void submitEmailAuth();
   });
-  ui.signupButton.addEventListener("click", () => {
-    if (!ui.emailAuthForm.reportValidity()) return;
-    void submitEmailAuth(true);
+  ui.emailSignupForm.addEventListener("submit", event => { void createEmailAccount(event); });
+  ui.verifyAccountButton.addEventListener("click", () => { void requestSignupVerification(); });
+  ui.resendSignupButton.addEventListener("click", () => { void resendSignupVerificationCode(); });
+  ui.verifySignupCodeButton.addEventListener("click", () => { void verifySignupCode(); });
+  ui.recoveryRequestForm.addEventListener("submit", event => { void sendPasswordRecovery(event); });
+  ui.resendRecoveryButton.addEventListener("click", () => { void sendPasswordRecovery(null, true); });
+  ui.recoveryUpdateForm.addEventListener("submit", event => { void updateRecoveredPassword(event); });
+  document.getElementById("show-signup-button").addEventListener("click", () => {
+    setAccountView("signup");
+    setAccountFeedback("");
+  });
+  document.getElementById("show-login-from-signup").addEventListener("click", () => {
+    setAccountView("login");
+    setAccountFeedback("");
+  });
+  document.getElementById("forgot-password-link").addEventListener("click", () => {
+    document.getElementById("recovery-email").value = document.getElementById("auth-email").value.trim();
+    setAccountView("recovery-request");
+    setAccountFeedback("");
+  });
+  document.getElementById("show-login-from-recovery").addEventListener("click", () => {
+    setAccountView("login");
+    setAccountFeedback("");
+  });
+  document.querySelectorAll("[data-password-toggle]").forEach(button => {
+    button.addEventListener("click", () => {
+      const input = document.getElementById(button.dataset.passwordToggle);
+      const showPassword = input.type === "password";
+      input.type = showPassword ? "text" : "password";
+      button.textContent = showPassword ? "Hide" : "Show";
+      button.setAttribute("aria-label", showPassword ? "Hide password" : "Show password");
+      button.setAttribute("aria-pressed", String(showPassword));
+    });
   });
   ui.profileForm.addEventListener("submit", event => { void saveProfile(event); });
   ui.signoutButton.addEventListener("click", async () => {

@@ -222,6 +222,8 @@ canvas {
   background: rgba(55, 81, 57, .12);
 }
 
+#account-screen { padding: 20px; }
+
 .screen-layer.hidden, .hidden { display: none !important; }
 
 .dialog-card {
@@ -268,6 +270,8 @@ h2 { font-size: 31px; letter-spacing: -.03em; }
 }
 
 .button:hover { transform: translateY(-2px); filter: saturate(1.08); }
+.button:disabled { opacity: .55; cursor: not-allowed; }
+.button:disabled:hover { transform: none; filter: none; }
 .button:focus-visible, .icon-button:focus-visible, .sound-button:focus-visible, .close-button:focus-visible {
   outline: 3px solid #6f924a;
   outline-offset: 3px;
@@ -287,9 +291,11 @@ h2 { font-size: 31px; letter-spacing: -.03em; }
 .guest-account { margin: 13px 0 0; color: #90765e; font-size: 12px; line-height: 1.5; }
 .guest-account strong { color: #6d8240; }
 .inline-link { padding: 0; border: 0; background: none; color: #cf6376; font: inherit; font-weight: 800; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.inline-link:disabled { opacity: .6; cursor: not-allowed; text-decoration: none; }
 .inline-link:focus-visible { outline: 2px solid #6f924a; outline-offset: 2px; border-radius: 2px; }
 .account-note { margin: -5px 0 18px; color: #758653; font-size: 12px; font-weight: 700; }
-.account-card { padding: 20px 30px; text-align: center; }
+.account-note.success { color: #667d28; }
+.account-card { max-height: calc(100dvh - 40px); padding: 20px 30px; text-align: center; }
 .account-card .card-copy { margin: 7px auto 10px; font-size: 13px; }
 .button-google {
   width: 100%;
@@ -302,6 +308,12 @@ h2 { font-size: 31px; letter-spacing: -.03em; }
 .account-form { display: grid; gap: 5px; text-align: left; }
 .account-form label { margin-top: 3px; color: #765943; font-size: 12px; font-weight: 800; }
 .account-form label span { color: #9a8069; font-size: 10px; font-weight: 600; }
+.verification-row { display: flex; align-items: center; gap: 12px; min-height: 18px; }
+.verification-row .inline-link { font-size: 11px; }
+.signup-code-panel { display: grid; gap: 5px; text-align: left; }
+.verification-code-controls { display: flex; align-items: center; gap: 8px; }
+.verification-code-controls input { flex: 1; width: auto; min-width: 0; }
+.verification-code-controls .button { min-height: 35px; padding: 8px 12px; font-size: 12px; white-space: nowrap; }
 .account-form input {
   width: 100%;
   min-height: 35px;
@@ -314,7 +326,25 @@ h2 { font-size: 31px; letter-spacing: -.03em; }
   font-size: 13px;
 }
 .account-form input:focus { outline: 2px solid #9ec463; outline-offset: 1px; }
+.password-field { position: relative; }
+.password-field input { padding-right: 58px; }
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: #9a8069;
+  font-size: 11px;
+  font-weight: 800;
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+.password-toggle:focus-visible { outline: 2px solid #6f924a; outline-offset: 2px; border-radius: 3px; }
 .account-buttons { margin-top: 7px; }
+.forgot-password-link { justify-self: end; margin-top: 2px; font-size: 11px; }
+.account-switch { margin: 11px 0 0; color: #8b705a; font-size: 12px; }
 .account-card .button { min-height: 39px; padding: 9px 18px; }
 .account-feedback { min-height: 16px; margin: 6px 0 0; color: #9c5261; font-size: 11px; line-height: 1.35; }
 .account-feedback.success { color: #667d28; }
@@ -408,10 +438,12 @@ kbd {
   .icon-button { width: 35px; min-height: 35px; border-radius: 12px; font-size: 17px; }
   .game-toast { top: 55px; padding: 8px 14px; font-size: 11px; }
   .screen-layer { padding: 49px 9px 54px; }
+  #account-screen { padding: 12px 9px; }
   .dialog-card { padding: 17px 18px 15px; border-radius: 19px; }
   .intro-card { width: min(92vw, 520px); }
   .intro-card { padding-top: 15px; }
   .small-card { padding-top: 19px; }
+  .account-card { max-height: calc(100dvh - 24px); padding: 17px 18px 15px; }
   .eyebrow { margin-bottom: 4px; font-size: 8px; }
   h1 { font-size: clamp(20px, 5.8vw, 30px); }
   h2 { font-size: clamp(22px, 6vw, 29px); }
@@ -421,6 +453,7 @@ kbd {
   .menu-footer { margin-top: 13px; font-size: 10px; }
   .guest-account { margin-top: 8px; font-size: 10px; }
   .account-note { margin: -3px 0 12px; font-size: 10px; }
+  .account-switch { margin-top: 8px; font-size: 10px; }
   .sound-button { font-size: 10px; }
   .game-footer { left: 7px; bottom: 7px; min-height: 30px; gap: 7px; padding: 5px 10px; font-size: 9px; }
   .game-footer kbd { font-size: 8px; padding: 0 3px; }
