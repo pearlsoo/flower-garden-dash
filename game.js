@@ -51,6 +51,7 @@
     finalBest: document.getElementById("final-best"),
     newBest: document.getElementById("new-best"),
     sound: document.getElementById("sound-button"),
+    soundState: document.getElementById("sound-state"),
     gameToast: document.getElementById("game-toast"),
     accountTitle: document.getElementById("account-title"),
     accountLink: document.getElementById("account-link"),
@@ -67,12 +68,9 @@
     signupPasswordRepeat: document.getElementById("signup-password-repeat"),
     verifyAccountButton: document.getElementById("verify-account-button"),
     resendSignupButton: document.getElementById("resend-signup-button"),
+    cancelSignupButton: document.getElementById("cancel-signup-button"),
     signupVerificationStatus: document.getElementById("signup-verification-status"),
     createAccountButton: document.getElementById("email-signup-button"),
-    signupCompleteView: document.getElementById("signup-complete-view"),
-    signupCompleteNickname: document.getElementById("signup-complete-nickname"),
-    signupCompleteEmail: document.getElementById("signup-complete-email"),
-    finishSignupButton: document.getElementById("finish-signup-button"),
     cloudBestScore: document.getElementById("cloud-best-score"),
     accountFeedback: document.getElementById("account-feedback"),
     loginView: document.getElementById("login-view"),
@@ -211,11 +209,9 @@
     accountView = view;
     ui.loginView.classList.toggle("hidden", view !== "login");
     ui.signupView.classList.toggle("hidden", view !== "signup");
-    ui.signupCompleteView.classList.toggle("hidden", view !== "signup-complete");
     ui.recoveryRequestView.classList.toggle("hidden", view !== "recovery-request");
     ui.recoveryUpdateView.classList.toggle("hidden", view !== "recovery-update");
     if (view === "recovery-update") ui.accountTitle.textContent = "Reset your password";
-    else if (view === "signup-complete") ui.accountTitle.textContent = "Email verified";
     else if (!authUser) ui.accountTitle.textContent = "Garden account";
   }
 
@@ -223,18 +219,35 @@
     return error && error.message ? error.message : "Something went wrong. Please try again.";
   }
 
-  async function loadOrCreateProfile(user) {
+  async function loadOrCreateProfile(user, displayNameOverride = null) {
     const columns = "id, display_name, best_score, updated_at";
+    async function applyDisplayNameOverride(profile) {
+      if (displayNameOverride === null || profile.display_name === displayNameOverride) return profile;
+      const { data: updated, error: updateError } = await supabaseClient
+        .from("profiles")
+        .update({
+          display_name: displayNameOverride,
+          updated_at: new Date().toISOString()
+        })
+        .eq("id", user.id)
+        .select(columns)
+        .single();
+      if (updateError) throw updateError;
+      return updated;
+    }
+
     const { data: existing, error: readError } = await supabaseClient
       .from("profiles")
       .select(columns)
       .eq("id", user.id)
       .maybeSingle();
     if (readError) throw readError;
-    if (existing) return existing;
+    if (existing) return applyDisplayNameOverride(existing);
 
     const metadata = user.user_metadata || {};
-    const displayName = metadata.nickname || metadata.full_name || metadata.name || null;
+    const displayName = displayNameOverride !== null
+      ? displayNameOverride
+      : metadata.nickname || metadata.full_name || metadata.name || null;
     const { data: created, error: insertError } = await supabaseClient
       .from("profiles")
       .insert({
@@ -254,7 +267,7 @@
       .eq("id", user.id)
       .maybeSingle();
     if (rereadError) throw rereadError;
-    if (racedProfile) return racedProfile;
+    if (racedProfile) return applyDisplayNameOverride(racedProfile);
     throw insertError;
   }
 
@@ -276,20 +289,33 @@
     ui.guestContinue.classList.toggle("hidden", Boolean(authUser));
     ui.accountLink.textContent = authUser ? "Profile" : "Log in / Sign up";
     ui.menuAccountStatus.textContent = authUser ? "Signed in" : "Playing as a guest";
-    ui.menuAccountCopy.textContent = authUser ? "· Best score syncs to your profile." : "· Want to save your garden?";
+    ui.menuAccountCopy.textContent = authUser ? "· Best score syncs to your profile." : "· Want to save your score?";
     ui.accountTitle.textContent = isSignupCompletion
       ? "Email verified"
       : authUser && !isPasswordRecovery ? "Your garden profile" : "Garden account";
     if (isPasswordRecovery && authUser) {
       setAccountView("recovery-update");
       setAccountFeedback("Choose a new password to finish resetting your account.");
+      showOnly("account");
       return;
     }
     if (isSignupCompletion) {
-      ui.signupCompleteNickname.textContent = savedSignup.nickname;
-      ui.signupCompleteEmail.textContent = authUser.email;
-      setAccountView("signup-complete");
-      setAccountFeedback("Your email is verified. Click Create account to finish.", true);
+      clearInterval(signupResendInterval);
+      signupResendInterval = null;
+      ui.signupNickname.value = savedSignup.nickname;
+      ui.signupEmail.value = authUser.email;
+      ui.signupPassword.value = "";
+      ui.signupPasswordRepeat.value = "";
+      ui.signupNickname.disabled = false;
+      setSignupFieldsDisabled(true);
+      ui.verifyAccountButton.disabled = true;
+      ui.verifyAccountButton.textContent = "Email verified";
+      ui.resendSignupButton.classList.add("hidden");
+      ui.cancelSignupButton.classList.add("hidden");
+      ui.createAccountButton.disabled = false;
+      setSignupVerificationStatus("Email verified. Click Create account below to finish signup.", true);
+      setAccountView("signup");
+      setAccountFeedback("Your email is verified. Complete account creation below.", true);
       showOnly("account");
       return;
     }
@@ -398,6 +424,7 @@
         if (event === "PASSWORD_RECOVERY") {
           isPasswordRecovery = true;
           setAccountView("recovery-update");
+          showOnly("account");
         } else if (event === "USER_UPDATED") {
           isPasswordRecovery = false;
         }
@@ -456,7 +483,6 @@
 
   function setSignupFieldsDisabled(disabled) {
     [
-      ui.signupNickname,
       ui.signupEmail,
       ui.signupPassword,
       ui.signupPasswordRepeat
@@ -467,13 +493,14 @@
     setSignupFieldsDisabled(false);
     ui.verifyAccountButton.disabled = false;
     ui.verifyAccountButton.textContent = "Verify account";
-    setSignupVerificationStatus("You can update these details now and request a new confirmation link, or resend the existing link.");
+    setSignupVerificationStatus("Email is still not verified. You can now edit your details or resend the confirmation link.");
   }
 
   function setSignupVerificationStatus(message, success = false) {
     ui.signupVerificationStatus.textContent = message;
     ui.signupVerificationStatus.classList.toggle("hidden", !message);
     ui.signupVerificationStatus.classList.toggle("success", success);
+    ui.signupVerificationStatus.classList.toggle("pending", Boolean(message) && !success);
   }
 
   function showPendingSignup(pending) {
@@ -485,10 +512,42 @@
     ui.verifyAccountButton.textContent = "Email sent";
     ui.createAccountButton.disabled = true;
     ui.resendSignupButton.classList.remove("hidden");
-    setSignupVerificationStatus("Confirmation link sent. Open it from your email, then return here to finish signup.");
+    ui.cancelSignupButton.classList.remove("hidden");
+    ui.cancelSignupButton.disabled = false;
+    setSignupVerificationStatus("Email not verified yet. Check your inbox and click the confirmation link.");
     setAccountFeedback("Confirmation link sent. Check your email to verify your account.", true);
     setAccountView("signup");
     startSignupResendCooldown(pending.sentAt);
+  }
+
+  function cancelPendingSignup() {
+    if (!clearPendingSignup()) return;
+    resetSignupVerificationUi();
+    setSignupVerificationStatus("Verification cancelled. You can edit your details and try again.");
+    setAccountFeedback("Pending signup cancelled in this browser. Any confirmation email already sent may still work until it expires.");
+  }
+
+  function savePendingSignupNickname() {
+    if (!pendingSignup) return;
+    pendingSignup.nickname = ui.signupNickname.value.trim();
+    persistPendingSignup();
+  }
+
+  function resetSignupVerificationUi() {
+    window.clearInterval(signupResendInterval);
+    signupResendInterval = null;
+    signupResendSeconds = SIGNUP_RESEND_COOLDOWN_SECONDS;
+    setSignupFieldsDisabled(false);
+    ui.signupNickname.disabled = false;
+    ui.verifyAccountButton.disabled = false;
+    ui.verifyAccountButton.textContent = "Verify account";
+    ui.resendSignupButton.classList.add("hidden");
+    ui.resendSignupButton.disabled = true;
+    ui.resendSignupButton.textContent = `Resend ${SIGNUP_RESEND_COOLDOWN_SECONDS}s`;
+    ui.cancelSignupButton.classList.add("hidden");
+    ui.cancelSignupButton.disabled = false;
+    ui.createAccountButton.disabled = true;
+    setSignupVerificationStatus("");
   }
 
   function restorePendingSignup() {
@@ -524,6 +583,8 @@
     }
 
     ui.verifyAccountButton.disabled = true;
+    ui.signupNickname.disabled = true;
+    ui.cancelSignupButton.disabled = Boolean(pendingSignup);
     setSignupVerificationStatus("Sending a confirmation link to your email…");
     setAccountFeedback("");
     signupAuthEventsSuppressed = true;
@@ -565,6 +626,8 @@
       setSignupVerificationStatus("");
     } finally {
       signupAuthEventsSuppressed = false;
+      ui.signupNickname.disabled = false;
+      if (pendingSignup) ui.cancelSignupButton.disabled = false;
       if (signupResendSeconds === 0) {
         ui.verifyAccountButton.disabled = false;
       } else if (!pendingSignup) {
@@ -606,6 +669,8 @@
     }
     ui.resendSignupButton.disabled = true;
     ui.resendSignupButton.textContent = "Sending…";
+    ui.signupNickname.disabled = true;
+    ui.cancelSignupButton.disabled = true;
     setSignupFieldsDisabled(true);
     ui.verifyAccountButton.disabled = true;
     setSignupVerificationStatus("Resending your confirmation link…");
@@ -638,6 +703,9 @@
       ui.resendSignupButton.textContent = "Resend 0s";
       unlockSignupFieldsForUpdate();
       setAccountFeedback(`Couldn't resend the confirmation link: ${getAuthErrorMessage(error)}`);
+    } finally {
+      ui.signupNickname.disabled = false;
+      ui.cancelSignupButton.disabled = false;
     }
   }
 
@@ -649,10 +717,18 @@
       setAccountFeedback("Confirm your email from the link before finishing account creation.");
       return;
     }
+    const nickname = ui.signupNickname.value.trim();
+    if (!nickname) {
+      setAccountFeedback("Enter a nickname to finish creating your account.");
+      ui.signupNickname.focus();
+      return;
+    }
+    pending.nickname = nickname;
+    if (!persistPendingSignup()) return;
 
     setAccountFeedback("Finishing your account…");
     try {
-      await loadOrCreateProfile(authUser);
+      await loadOrCreateProfile(authUser, nickname);
       if (!clearPendingSignup()) {
         setAccountFeedback("Your profile is ready, but this browser couldn't clear the pending signup. Please try again.");
         return;
@@ -666,6 +742,8 @@
       }
 
       ui.authEmail.value = email;
+      resetSignupVerificationUi();
+      ui.emailSignupForm.reset();
       await handleAuthUser(null);
       setAccountView("login");
       setAccountFeedback("Account created. Log in with your email and password.", true);
@@ -2000,7 +2078,7 @@
         if (runElapsed >= heartSpawnAt) {
           heartPickup = makeHeartPickup();
           heartSpawnAt = null;
-          showGameToast("A rare heart bloom appeared nearby!");
+          showGameToast("A rare heart appeared nearby!");
         }
       }
     } else {
@@ -2127,7 +2205,8 @@
   ui.emailSignupForm.addEventListener("submit", event => { void createEmailAccount(event); });
   ui.verifyAccountButton.addEventListener("click", () => { void requestSignupVerification(); });
   ui.resendSignupButton.addEventListener("click", () => { void resendSignupConfirmationEmail(); });
-  ui.finishSignupButton.addEventListener("click", () => { void finishEmailSignup(); });
+  ui.cancelSignupButton.addEventListener("click", cancelPendingSignup);
+  ui.signupNickname.addEventListener("input", savePendingSignupNickname);
   ui.recoveryRequestForm.addEventListener("submit", event => { void sendPasswordRecovery(event); });
   ui.resendRecoveryButton.addEventListener("click", () => { void sendPasswordRecovery(null, true); });
   ui.recoveryUpdateForm.addEventListener("submit", event => { void updateRecoveredPassword(event); });
@@ -2171,10 +2250,10 @@
       setAccountFeedback(`Couldn't sign out: ${getAuthErrorMessage(error)}`);
     }
   });
-  ui.sound.addEventListener("click", () => {
-    muted = !muted;
-    ui.sound.textContent = muted ? "♫ Sound: Off" : "♫ Sound: On";
-    ui.sound.setAttribute("aria-pressed", String(muted));
+  ui.sound.addEventListener("change", () => {
+    muted = !ui.sound.checked;
+    ui.soundState.textContent = muted ? "Off" : "On";
+    ui.sound.setAttribute("aria-checked", String(ui.sound.checked));
     if (!muted) {
       resumeAudio();
       playTone(660, .12);

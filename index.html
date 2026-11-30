@@ -41,16 +41,21 @@
 
         <div class="screen-layer" id="menu-screen">
           <section class="dialog-card intro-card" aria-labelledby="game-title">
-            <p class="eyebrow">A sunny little adventure</p>
+            <button class="about-button" id="how-button" type="button" aria-label="About and how to play" title="About">i</button>
+            <p class="eyebrow">A Blooming Adventure</p>
             <h1 id="game-title">Flower Garden <span>Dash</span></h1>
-            <p class="card-copy">Gather petals, dodge the buzzy bees, and make this garden bloom!</p>
+            <p class="card-copy">Collect more flowers to unlock new beautiful gardens!</p>
             <div class="menu-buttons">
-              <button class="button button-primary" id="start-button" type="button">Start Game <span aria-hidden="true">→</span></button>
-              <button class="button button-soft" id="how-button" type="button">How to Play</button>
+              <button class="button button-primary" id="start-button" type="button">Start Game</button>
             </div>
-            <p class="guest-account"><strong id="menu-account-status">Playing as a guest</strong> <span id="menu-account-copy">· Want to save your garden?</span> <button class="inline-link" id="account-link" type="button">Log in / Sign up</button></p>
+            <p class="guest-account"><strong id="menu-account-status">Playing as a guest</strong> <span id="menu-account-copy">· Want to save your score?</span> <button class="inline-link" id="account-link" type="button">Log in / Sign up</button></p>
             <div class="menu-footer">
-              <button class="sound-button" id="sound-button" type="button" aria-pressed="false">♫ Sound: On</button>
+              <label class="sound-toggle">
+                <span aria-hidden="true">♫</span>
+                <span>Sound</span>
+                <input id="sound-button" type="checkbox" role="switch" aria-label="Sound" aria-checked="true" checked>
+                <span id="sound-state">On</span>
+              </label>
               <span>Best score <strong id="menu-best">0</strong></span>
             </div>
           </section>
@@ -90,7 +95,8 @@
             <ul class="how-list">
               <li><span>✿</span><p><strong>Wander freely</strong> with the Arrow keys or <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd>. On phones and tablets, press and hold the on-screen arrows.</p></li>
               <li><span>🌸</span><p><strong>Gather flowers</strong> by walking into them. Each bloom is worth 15 points.</p></li>
-              <li><span>🐝</span><p><strong>Dodge the bees.</strong> A bump costs a heart; you have five to start. After losing a heart, a rare bloom may appear within 1–2 minutes. Touch it to restore one heart, up to five.</p></li>
+              <li><span>🐝</span><p><strong>Dodge the bees.</strong> A bump costs a heart; you have five to start.</p></li>
+              <li><span>♥</span><p><strong>Collect a rare heart.</strong> After losing a heart, one may appear within 1–2 minutes. Touch it to restore one heart, up to five.</p></li>
               <li><span>Ⅱ</span><p><strong>Take a pause</strong> anytime with <kbd>P</kbd> or the pause button.</p></li>
             </ul>
             <button class="button button-primary" id="got-it-button" type="button">Got it!</button>
@@ -134,6 +140,7 @@
                   <div class="verification-row">
                     <button class="inline-link" id="verify-account-button" type="button">Verify account</button>
                     <button class="inline-link hidden" id="resend-signup-button" type="button" disabled>Resend 100s</button>
+                    <button class="inline-link hidden" id="cancel-signup-button" type="button">Cancel</button>
                   </div>
                   <p class="account-note hidden" id="signup-verification-status" role="status" aria-live="polite"></p>
                   <label for="signup-password">Password</label>
@@ -151,12 +158,6 @@
                   </div>
                 </form>
                 <p class="account-switch">Already have an account? <button class="inline-link" id="show-login-from-signup" type="button">Log in</button></p>
-              </section>
-              <section id="signup-complete-view" class="hidden">
-                <p class="card-copy"><strong id="signup-complete-nickname"></strong>, your email is verified.</p>
-                <p class="account-note">Select below to finish creating your account, then log in.</p>
-                <p class="account-note">Email: <strong id="signup-complete-email"></strong></p>
-                <button class="button button-primary" id="finish-signup-button" type="button">Create account</button>
               </section>
               <section id="recovery-request-view" class="hidden">
                 <p class="card-copy">Enter your email and we'll send a secure password-reset link.</p>
