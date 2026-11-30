@@ -215,6 +215,12 @@
     else if (!authUser) ui.accountTitle.textContent = "Garden account";
   }
 
+  function hasPasswordRecoveryCallback() {
+    const queryParams = new URLSearchParams(window.location.search);
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    return queryParams.get("type") === "recovery" || hashParams.get("type") === "recovery";
+  }
+
   function getAuthErrorMessage(error) {
     return error && error.message ? error.message : "Something went wrong. Please try again.";
   }
@@ -320,9 +326,15 @@
       return;
     }
     if (!authUser) {
-      setAccountView("login");
       ui.cloudBestScore.textContent = "0";
-      if (supabaseClient) setAccountFeedback("Signed out. You can continue playing as a guest.", true);
+      if (isPasswordRecovery) {
+        setAccountView("recovery-update");
+        setAccountFeedback("Couldn't verify this reset link. Request a fresh reset link.");
+        showOnly("account");
+      } else {
+        setAccountView("login");
+        if (supabaseClient) setAccountFeedback("Signed out. You can continue playing as a guest.", true);
+      }
       return;
     }
 
@@ -406,6 +418,13 @@
   }
 
   function initializeSupabase() {
+    if (hasPasswordRecoveryCallback()) {
+      isPasswordRecovery = true;
+      setAccountView("recovery-update");
+      setAccountFeedback("Verifying your password reset link…");
+      showOnly("account");
+    }
+
     const config = window.FLOWER_GARDEN_SUPABASE;
     const configuredKey = config && config.anonKey
       && config.anonKey !== "PASTE_YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY_HERE";
