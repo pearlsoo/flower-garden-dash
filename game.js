@@ -10,6 +10,7 @@
   const HEARTS = 5;
   const FLOWER_POINTS = 15;
   const PENDING_SIGNUP_KEY = "flowerGardenDashPendingSignup";
+  const SIGNUP_RESEND_COOLDOWN_SECONDS = 100;
   const GARDEN_STAGES = [
     { threshold: 0, name: "Base Garden", sky: ["#8BBFE5", "#B5D9F0", "#DCEFE5", "#D5E5C5"], tint: "#FFFFFF", tintAlpha: 0 },
     { threshold: 1000, name: "Golden Meadow", sky: ["#E5C5A3", "#F0D3B0", "#F3E2CB", "#DFE0B7"], tint: "#FFE1A8", tintAlpha: .14 },
@@ -139,7 +140,7 @@
   let pendingSignup = null;
   let signupAuthEventsSuppressed = false;
   let signupResendInterval = null;
-  let signupResendSeconds = 300;
+  let signupResendSeconds = SIGNUP_RESEND_COOLDOWN_SECONDS;
   let recoveryResendInterval = null;
   let recoveryResendSeconds = 300;
   let authRevision = 0;
@@ -462,6 +463,13 @@
     ].forEach(input => { input.disabled = disabled; });
   }
 
+  function unlockSignupFieldsForUpdate() {
+    setSignupFieldsDisabled(false);
+    ui.verifyAccountButton.disabled = false;
+    ui.verifyAccountButton.textContent = "Verify account";
+    setSignupVerificationStatus("You can update these details now and request a new confirmation link, or resend the existing link.");
+  }
+
   function setSignupVerificationStatus(message, success = false) {
     ui.signupVerificationStatus.textContent = message;
     ui.signupVerificationStatus.classList.toggle("hidden", !message);
@@ -509,7 +517,7 @@
       setAccountFeedback("Cloud accounts are unavailable. You can continue playing as a guest.");
       return;
     }
-    if (getPendingSignup()) {
+    if (getPendingSignup() && signupResendSeconds > 0) {
       showPendingSignup(pendingSignup);
       setAccountFeedback("A confirmation link has already been sent. Use it or resend after the timer reaches zero.");
       return;
@@ -557,18 +565,25 @@
       setSignupVerificationStatus("");
     } finally {
       signupAuthEventsSuppressed = false;
-      if (!pendingSignup) ui.verifyAccountButton.disabled = false;
+      if (signupResendSeconds === 0) {
+        ui.verifyAccountButton.disabled = false;
+      } else if (!pendingSignup) {
+        ui.verifyAccountButton.disabled = false;
+      }
     }
   }
 
   function startSignupResendCooldown(sentAt = Date.now()) {
     window.clearInterval(signupResendInterval);
     const secondsSinceSent = Math.max(0, Math.floor((Date.now() - sentAt) / 1000));
-    signupResendSeconds = Math.max(0, 300 - secondsSinceSent);
+    signupResendSeconds = Math.max(0, SIGNUP_RESEND_COOLDOWN_SECONDS - secondsSinceSent);
     ui.resendSignupButton.classList.remove("hidden");
     ui.resendSignupButton.disabled = signupResendSeconds > 0;
     ui.resendSignupButton.textContent = `Resend ${signupResendSeconds}s`;
-    if (signupResendSeconds === 0) return;
+    if (signupResendSeconds === 0) {
+      unlockSignupFieldsForUpdate();
+      return;
+    }
     signupResendInterval = window.setInterval(() => {
       signupResendSeconds -= 1;
       if (signupResendSeconds <= 0) {
@@ -577,6 +592,7 @@
         signupResendInterval = null;
         ui.resendSignupButton.disabled = false;
         ui.resendSignupButton.textContent = "Resend 0s";
+        unlockSignupFieldsForUpdate();
         return;
       }
       ui.resendSignupButton.textContent = `Resend ${signupResendSeconds}s`;
@@ -590,6 +606,8 @@
     }
     ui.resendSignupButton.disabled = true;
     ui.resendSignupButton.textContent = "Sending…";
+    setSignupFieldsDisabled(true);
+    ui.verifyAccountButton.disabled = true;
     setSignupVerificationStatus("Resending your confirmation link…");
     try {
       const { error } = await supabaseClient.auth.resend({
@@ -600,13 +618,14 @@
       if (error) {
         ui.resendSignupButton.disabled = false;
         ui.resendSignupButton.textContent = "Resend 0s";
+        unlockSignupFieldsForUpdate();
         setAccountFeedback(`Couldn't resend the confirmation link: ${getAuthErrorMessage(error)}`);
         return;
       }
       pending.sentAt = Date.now();
       pendingSignup = pending;
       const stateSaved = persistPendingSignup();
-      startSignupResendCooldown(pending.sentAt);
+      showPendingSignup(pending);
       setSignupVerificationStatus("A new confirmation link was sent to your email.");
       setAccountFeedback(
         stateSaved
@@ -617,6 +636,7 @@
     } catch (error) {
       ui.resendSignupButton.disabled = false;
       ui.resendSignupButton.textContent = "Resend 0s";
+      unlockSignupFieldsForUpdate();
       setAccountFeedback(`Couldn't resend the confirmation link: ${getAuthErrorMessage(error)}`);
     }
   }
